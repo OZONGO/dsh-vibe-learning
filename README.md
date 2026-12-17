@@ -35,6 +35,8 @@ Vibe Learning 是 DeepSeek Harness（DSH）的原生学习插件：侧边栏多�
 | ![地图](docs/screenshots/map.png) | ![笔记卡片](docs/screenshots/note-card.png) |
 | **复述** | **复习** |
 | ![复述](docs/screenshots/retell.png) | ![复习](docs/screenshots/review.png) |
+| **复习提醒（首页）** | **主题设置** |
+| ![今天回来看看](docs/screenshots/home-review-due.png) | ![主题设置](docs/screenshots/settings.png) |
 
 ## 安装
 
