@@ -55,3 +55,12 @@
 修复：`HomeView.start` 创建主题后把原话随 `route.ask` 传给 `TopicView`；`TopicView` 在主题加载完成且 `qas` 为空时调用已有的 `submitQuestion(initialAsk)`（显示问题 → 流式回答 → 落库）。`/learn 一句话` 同样通过 `pendingOpen.ask` → `route.ask` 走这条路。原来的 starter 点击也走 `HomeView.start`。
 
 验证（隔离的临时 DSH_HOME，未动用户数据）：在临时 web host 复盘同一句话 → 立即看到问题文本与「在想…」→ 回答生成并写入 `qas[0].q`（blocks: text/draw/steps/text）→ 背景准备完成后标题变「零基础学 Python 编程」、问题仍在。`/learn 什么是量子纠缠？` 也立即显示问题并「在想…」。过程中新回答的两个 SVG 因模型再次写坏 `style="...;stroke-width="2"` 的引号而为空：把 `repairSvgSource` 的引号修复改为对 `style="…="value""` 反复套用（最多 5 次）后，两个图都渲染出来（DOM 中 `.vl-svg-wrap` 有内容）。截图 `initial-ask-pending.png`、`initial-ask.png`。
+
+## 2026-12-17 晚：git 管理 + 顶栏固定 + 地图/笔记对齐原版 + 步骤重置
+
+- `git init -b main`，`.gitignore` 增加 `.tmp/` 和原版参考目录 `vibe-learning/`（自带 .git）。首次提交 `745af72` 为基线；本组改动另一次提交。
+- 顶栏 `.vl-topic-topbar` 改为 `position: sticky; top:0; z-index:30; background:var(--vl-bg);`（`vl-toc` top 调到 58px）。实测在 `.vl-root` scrollTop 0→543 时顶栏 getBoundingClientRect().top 保持 84 不变（sticky 生效）；截图 `sticky-topbar.png`。
+- 地图按原版 `openMap()` 重做：`MapModal` 现在生成按深度分列的块（root / 备注页），块内一行一个问题；`qmarks` / `marks` / 备注按 anchor 起点排序分枝，画 SVG 折线；点块头、问题行、标记分别到页/问答/标记（`navigateTo(thread, qa, {mark, in})`，QAArticle 支持 focusMark 滚到 `.vl-hl`）；当前页块高亮；右键拖动平移；页颜色给块淡底。实测有 1 条备注+1 个标记后：blocks=2、qs=2、marks=1；点标记后地图关闭且滚动到标记（rect 在窗口内）。截图 `map.png`、`map-mark.png`。
+- 笔记按原版重做：`.vl-note-card` 在右栏 `position:absolute`，按 `.vl-cm[data-thread]` 的 anchor 位置量出 top（`railRef` + useEffect 布局，防挤按原版 GAP 10 逻辑）；卡片内显示引用原文、该页所有问答 blocks、卡片内继续「追问…」输入框和发送；选中文字点「问这段」出来的 draft 也是同一种 NoteCard（active 不跳页）；卡片内发送后 pending 与流式 blocks 在卡片里显示（`pending.thread===note.thread`），不再导航；成功后留在原页，点卡片进入整页。实测：1440 宽下 draft top=62px、卡片 rect top 164.39 与 anchor top 172.08 对齐（差 8）；在卡片里追问→卡片出现回答及 SVG→点 quote 展开为整页（`.vl-page-head` 出现）。截图 `note-card.png`。
+- 步骤重置：`TopicView` 增加 `visitSeq`，每次 `navigateTo()` 自增并并入 QAArticle 的 key（`qa.id + ':' + visitSeq`），所以重新进入页面时 StepsBlock 重新挂载从 index 0。实测 `.vl-step-dot.on` 1→点 next→2→点顶栏标题（navigateTo('')）→1。
+- 单测 7/7 通过，client bundle `--check` 通过。

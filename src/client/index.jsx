@@ -438,14 +438,14 @@ window.__ModuleLoader__.load({
 .vl-model-card svg { display: block; width: 100%; height: auto; max-height: 220px; }
 .vl-model-card b { font-size: 13.5px; }
 .vl-model-card span { font-size: 12px; color: var(--vl-text-2); }
-.vl-topic-topbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+.vl-topic-topbar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; padding: 8px 0; background: var(--vl-bg); }
 .vl-topic-title { font-size: 16px; font-weight: 600; border: 0; background: transparent; padding: 4px 6px; border-radius: 6px; text-align: left; }
 .vl-topic-title:hover { background: var(--vl-soft); }
 .vl-topic-actions { margin-left: auto; display: flex; flex-wrap: wrap; gap: 6px; }
 .vl-banner { border: 1px solid var(--vl-border); background: var(--vl-soft); border-radius: 10px; padding: 9px 12px; font-size: 12.5px; margin-bottom: 12px; color: var(--vl-text-2); }
 .vl-banner.error { color: var(--vl-error); border-color: color-mix(in srgb, var(--vl-error) 30%, var(--vl-border)); }
 .vl-topic-grid { display: grid; grid-template-columns: 190px minmax(0, 1fr) 290px; gap: 22px; align-items: start; }
-.vl-toc { position: sticky; top: 12px; max-height: calc(100vh - 120px); overflow: auto; padding-right: 4px; }
+.vl-toc { position: sticky; top: 58px; max-height: calc(100vh - 120px); overflow: auto; padding-right: 4px; }
 .vl-toc-title { margin: 0 0 8px; font-size: 12px; color: var(--vl-text-2); }
 .vl-toc-list, .vl-toc-list ul { list-style: none; margin: 0; padding: 0; }
 .vl-toc-list ul { margin-left: 12px; border-left: 1px solid var(--vl-border); padding-left: 6px; }
@@ -503,13 +503,18 @@ window.__ModuleLoader__.load({
 .vl-hl { background: color-mix(in srgb, var(--vl-warn) 35%, transparent); color: inherit; border-radius: 2px; cursor: pointer; }
 .vl-cm { text-decoration: underline; text-decoration-color: var(--vl-accent); text-underline-offset: 3px; cursor: pointer; }
 .vl-cm.on { background: var(--vl-accent-soft); }
-.vl-rail { position: sticky; top: 12px; display: flex; flex-direction: column; gap: 10px; }
+.vl-rail { position: relative; min-width: 0; }
 .vl-rail-title { margin: 0 0 4px; font-size: 12px; color: var(--vl-text-2); }
-.vl-note-card { border: 1px solid var(--vl-border); border-radius: 10px; background: var(--vl-surface); padding: 10px 12px; font-size: 12.5px; }
+.vl-note-card { position: absolute; left: 0; top: 0; width: 100%; border: 1px solid var(--vl-border); border-radius: 10px; background: var(--vl-surface); padding: 10px 12px; font-size: 12.5px; cursor: pointer; transition: top .18s ease, border-color .12s; }
 .vl-note-card.on { border-color: var(--vl-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--vl-accent) 12%, transparent); }
 .vl-note-quote { color: var(--vl-text-2); border-left: 2px solid var(--vl-border-2); padding-left: 8px; margin-bottom: 6px; white-space: pre-wrap; }
 .vl-note-answer { margin: 6px 0; }
-.vl-note-card textarea { min-height: 34px; }
+.vl-note-body { max-height: 250px; overflow: hidden; }
+.vl-note-card.on .vl-note-body { max-height: none; }
+.vl-cq { font-weight: 600; margin: 8px 0 3px; }
+.vl-ca { display: flex; flex-direction: column; gap: 8px; }
+.vl-note-input { min-height: 34px; }
+.vl-note-card:not(.on) .vl-note-input { display: none; }
 .vl-note-foot { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
 .vl-composer { margin-top: 18px; border: 1px solid var(--vl-border); border-radius: 14px; background: var(--vl-surface); padding: 8px 8px 8px 14px; display: flex; align-items: flex-end; gap: 8px; }
 .vl-composer textarea { flex: 1; min-width: 0; border: 0; background: transparent; resize: none; padding: 5px 0; line-height: 1.5; max-height: 160px; outline: none; }
@@ -536,6 +541,27 @@ window.__ModuleLoader__.load({
 .vl-map-card b { display: block; font-size: 12.5px; margin-bottom: 4px; color: var(--vl-text-2); }
 .vl-map-q { display: block; width: 100%; text-align: left; border: 0; background: transparent; padding: 4px 5px; border-radius: 5px; font-size: 12px; color: var(--vl-text); }
 .vl-map-q:hover { background: var(--vl-soft); }
+.vl-mapview { position: fixed; inset: 0; z-index: 60; background: var(--vl-bg); display: flex; flex-direction: column; }
+.vl-map-head { display: flex; align-items: center; gap: 12px; padding: 10px 20px; border-bottom: 1px solid var(--vl-border); background: var(--vl-surface); }
+.vl-map-head b { flex: 1; font-size: 14px; }
+.vl-map-scroll { flex: 1; min-height: 0; overflow: auto; padding: 28px 32px 40px; }
+.vl-map-scroll.vl-panning, .vl-map-scroll.vl-panning * { cursor: grabbing; user-select: none; }
+.vl-mm { position: relative; }
+.vl-mm svg { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.vl-mm path { fill: none; stroke: var(--vl-border-2); stroke-width: 1.4; }
+.vl-mm path.vl-pm { stroke-dasharray: 3 3; }
+.vl-mblock { position: absolute; display: flex; flex-direction: column; background: var(--vl-surface); border: 1.5px solid var(--vl-border); border-radius: 10px; overflow: hidden; }
+.vl-mblock.vl-mcur { box-shadow: 0 0 0 2px var(--vl-accent); }
+.vl-mb-h, .vl-mb-q { flex: none; display: flex; align-items: center; width: 100%; border: 0; background: none; text-align: left; color: var(--vl-text); }
+.vl-mb-h span, .vl-mb-q span { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.vl-mb-h { padding: 4px 14px; font-size: 12px; line-height: 1.4; color: var(--vl-text-2); border-bottom: 1px solid var(--vl-border); }
+.vl-mb-q { padding: 4px 12px; font-size: 13px; line-height: 1.4; }
+.vl-mb-q + .vl-mb-q { border-top: 1px solid var(--vl-border); }
+.vl-mb-h:hover, .vl-mb-q:hover { background: var(--vl-soft); }
+.vl-mn { position: absolute; display: flex; align-items: center; text-align: left; border: 1.5px solid var(--vl-border); background: var(--vl-surface); border-radius: 9px; padding: 4px 10px; font-size: 13px; line-height: 1.4; color: var(--vl-text); }
+.vl-mn span { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.vl-mn:hover { border-color: var(--vl-accent); }
+.vl-mmark { border: 0; border-radius: 3px; background: var(--marker); color: var(--vl-text); font-size: 12.5px; }
 .vl-review-page { max-width: 820px; margin: 0 auto; }
 .vl-review-card { border: 1px solid var(--vl-border); border-radius: 14px; background: var(--vl-surface); padding: 18px 20px; }
 .vl-review-q { font-size: 17px; font-weight: 600; line-height: 1.5; margin: 8px 0 14px; }
@@ -557,6 +583,7 @@ window.__ModuleLoader__.load({
 @container (max-width: 1050px) {
   .vl-topic-grid { grid-template-columns: 170px minmax(0, 1fr); }
   .vl-rail { grid-column: 2; position: static; }
+  .vl-note-card { position: static; width: auto; margin-bottom: 10px; }
 }
 @container (max-width: 760px) {
   .vl-topic-grid { grid-template-columns: minmax(0, 1fr); }
@@ -1235,12 +1262,18 @@ window.__ModuleLoader__.load({
     /* one Q&A                                                             */
     /* ------------------------------------------------------------------ */
 
-    function QAArticle({ qa, topic, t, deps, activeNote, isRetellPage, focus, onRefresh, onToast, onOpenFile }) {
+    function QAArticle({ qa, topic, t, deps, activeNote, isRetellPage, focus, focusMark, draftAnchor, onRefresh, onToast, onOpenFile }) {
       const qRef = useRef(null)
       const aRef = useRef(null)
       const hostRef = useRef(null)
       const [quizOpen, setQuizOpen] = useState(false)
-      const notes = useMemo(() => notesOn(topic, qa.id), [topic, qa.id])
+      const notes = useMemo(() => {
+        const list = notesOn(topic, qa.id)
+        if (draftAnchor && draftAnchor.anchor && !list.some((n) => n.thread === draftAnchor.thread)) {
+          list.push({ thread: draftAnchor.thread, anchor: draftAnchor.anchor })
+        }
+        return list
+      }, [topic, qa.id, draftAnchor])
       const hasReview = Object.values(topic.reviewItems || {}).some((item) => item && item.kind === 'answer' && item.qaId === qa.id)
 
       useEffect(() => {
@@ -1264,11 +1297,15 @@ window.__ModuleLoader__.load({
       }, [qa, topic, activeNote, notes])
 
       useEffect(() => {
-        if (focus && hostRef.current) {
-          const timer = window.setTimeout(() => hostRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 80)
-          return () => window.clearTimeout(timer)
-        }
-      }, [focus])
+        if (!focus || !hostRef.current) return
+        const timer = window.setTimeout(() => {
+          let target = null
+          if (focusMark != null) target = hostRef.current.querySelector('.vl-hl[data-mark="' + focusMark.mark + '"][data-in="' + focusMark.in + '"]')
+          if (target) target.scrollIntoView({ block: 'center', behavior: 'smooth' })
+          else hostRef.current.scrollIntoView({ block: 'start', behavior: 'smooth' })
+        }, 80)
+        return () => window.clearTimeout(timer)
+      }, [focus, focusMark])
 
       const toggleKeep = async (blockIndex) => {
         const blocks = arr(qa.blocks).map((block, i) => {
@@ -1476,20 +1513,128 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function MapModal({ open, topic, t, onClose, onNavigate }) {
+    function MapModal({ open, topic, t, currentPage = '', onClose, onNavigate }) {
+      const scrollRef = useRef(null)
+      const panRef = useRef(null)
       if (!open) return null
-      const pages = allPages(topic)
-      return h('div', { className: 'vl-modal-mask', onClick: onClose },
-        h('div', { className: 'vl-modal', onClick: (e) => e.stopPropagation() },
-          h('div', { className: 'vl-modal-head' },
-            h('h2', null, t('topic.map')),
-            h('button', { type: 'button', className: 'vl-btn small', onClick: onClose }, t('common.close')),
-          ),
-          h('div', { className: 'vl-map-grid' }, pages.map((page) => h('div', { key: page.thread || 'root', className: 'vl-map-card' },
-            h('b', null, page.kind === 'root' ? t('topic.backToRoot') : page.kind === 'retell' ? t('topic.retellGroup') : short(page.label, 30)),
-            arr(page.qas).length ? arr(page.qas).map((qa) => h('button', { key: qa.id, type: 'button', className: 'vl-map-q', onClick: () => onNavigate(page.thread, qa.id) }, '· ' + short(qa.q, 44)))
-              : h('span', { className: 'vl-small vl-muted' }, t('topic.mapEmpty')),
-          ))),
+      const BW = 240
+      const GX = 48
+      const HH = 40
+      const RH = 46
+      const MW = 170
+      const MH = 30
+      const GY = 14
+      const R = 8
+      const colX = (d) => d * (BW + GX)
+      let width = BW
+      const blocks = []
+      const marks = []
+      const pathDs = []
+      const block = (thread, d, top) => {
+        const qs = pageQAs(topic, thread)
+        const x = colX(d)
+        width = Math.max(width, x + BW)
+        const an = thread ? anchorOf(topic, thread) : null
+        blocks.push({ thread, x, top, qs, an })
+        let cursor = top
+        qs.forEach((q, i) => {
+          const kids = []
+          arr(q.qmarks).forEach((m, j) => kids.push({ mark: m, i: j, w: 'q', at: Number(m.start) || 0 }))
+          arr(q.marks).forEach((m, j) => kids.push({ mark: m, i: j, w: 'a', at: Number(m.start) || 0 }))
+          notesOn(topic, q.id).filter((n) => pageQAs(topic, n.thread).length).forEach((n) => kids.push({ t: n.thread, at: Number(n.anchor.start) || 0 }))
+          kids.sort((p1, p2) => p1.at - p2.at)
+          if (!kids.length) return
+          const mid = top + HH + i * RH + RH / 2
+          const kx = colX(d + 1)
+          const tx = x + BW + GX / 2
+          const ys = []
+          for (const k of kids) {
+            const off = k.mark ? MH / 2 : HH / 2
+            const kt = Math.max(cursor, mid - off)
+            let bottom
+            if (k.mark) {
+              marks.push({ key: q.id + ':' + k.w + ':' + k.i, thread, qa: q.id, mark: k.i, w: k.w, text: k.mark.text, x: kx, top: kt })
+              width = Math.max(width, kx + MW)
+              bottom = kt + MH
+            } else bottom = block(k.t, d + 1, kt)
+            ys.push({ y: kt + off, k })
+            cursor = bottom + GY
+          }
+          const last = ys[ys.length - 1].y
+          pathDs.push('M' + (x + BW) + ' ' + mid + ' H' + tx + (last > mid ? ' V' + (last - R) : ''))
+          for (const { y, k } of ys) {
+            pathDs.push({
+              mark: !!k.mark,
+              d: (y > mid ? 'M' + tx + ' ' + (y - R) + ' Q' + tx + ' ' + y + ',' + (tx + R) + ' ' + y : 'M' + tx + ' ' + y) + ' H' + kx,
+            })
+          }
+        })
+        return Math.max(top + HH + qs.length * RH, cursor - GY)
+      }
+      const height = block('', 0, 0)
+      const hasQas = arr(topic.qas).length > 0
+      const colorOfThread = (thread) => {
+        const q = pageQAs(topic, thread).find((x) => x.color)
+        return q && q.color ? (PALETTE.find((p) => p.key === q.color) || {}).color || '' : ''
+      }
+      return h('div', { className: 'vl-mapview' },
+        h('div', { className: 'vl-map-head' },
+          h('b', null, t('topic.map')),
+          h('button', { type: 'button', className: 'vl-btn small', onClick: onClose }, t('common.close')),
+        ),
+        h('div', {
+          className: 'vl-map-scroll',
+          ref: scrollRef,
+          onContextMenu: (e) => e.preventDefault(),
+          onPointerDown: (e) => {
+            if (e.button !== 2) return
+            e.preventDefault()
+            const sc = scrollRef.current
+            if (!sc) return
+            panRef.current = { x: e.clientX, y: e.clientY, left: sc.scrollLeft, top: sc.scrollTop }
+            sc.classList.add('vl-panning')
+            try { sc.setPointerCapture(e.pointerId) } catch { /* okay without capture */ }
+          },
+          onPointerMove: (e) => {
+            const p = panRef.current
+            if (!p) return
+            const sc = scrollRef.current
+            if (!sc) return
+            sc.scrollLeft = p.left - (e.clientX - p.x)
+            sc.scrollTop = p.top - (e.clientY - p.y)
+          },
+          onPointerUp: () => { panRef.current = null; scrollRef.current?.classList.remove('vl-panning') },
+          onPointerCancel: () => { panRef.current = null; scrollRef.current?.classList.remove('vl-panning') },
+        },
+          hasQas
+            ? h('div', { className: 'vl-mm', style: { width: width + 'px', height: height + 'px' } },
+                h('svg', { width, height, 'aria-hidden': true },
+                  pathDs.map((p, i) => h('path', { key: i, d: typeof p === 'string' ? p : p.d, className: typeof p === 'object' && p.mark ? 'vl-pm' : undefined })),
+                ),
+                blocks.map((b) => {
+                  const color = colorOfThread(b.thread)
+                  return h('div', {
+                    key: 'b:' + (b.thread || 'root') + ':' + b.top,
+                    className: cls('vl-mblock', !b.thread && 'vl-mroot', b.thread === currentPage && 'vl-mcur'),
+                    style: { left: b.x + 'px', top: b.top + 'px', width: BW + 'px', ...(color ? { borderColor: color, background: 'color-mix(in srgb, ' + color + ' 18%, var(--vl-surface))' } : {}) },
+                  },
+                    h('button', {
+                      type: 'button', className: 'vl-mb-h', title: b.thread ? (b.an ? b.an.text : '') : topic.title, style: { height: HH + 'px' },
+                      onClick: () => onNavigate(b.thread, ''),
+                    }, h('span', null, b.thread ? '「' + plain(b.an ? b.an.text : '') + '」' : topic.title)),
+                    b.qs.map((q) => h('button', {
+                      key: q.id, type: 'button', className: 'vl-mb-q', title: q.q, style: { height: RH + 'px' },
+                      onClick: () => onNavigate(b.thread, q.id),
+                    }, h('span', null, q.q))),
+                  )
+                }),
+                marks.map((m) => h('button', {
+                  key: 'm:' + m.key, type: 'button', className: 'vl-mn vl-mmark', title: m.text,
+                  style: { left: m.x + 'px', top: m.top + 'px', width: MW + 'px', height: MH + 'px' },
+                  onClick: () => onNavigate(m.thread, m.qa, { mark: m.mark, in: m.w }),
+                }, h('span', null, short(m.text, 40)))),
+              )
+            : h('p', { className: 'vl-small vl-muted' }, t('topic.mapEmpty')),
         ),
       )
     }
@@ -1506,8 +1651,9 @@ window.__ModuleLoader__.load({
       { key: 'gray', color: '#cbd5e1' },
     ]
 
-    function NoteCard({ note, qas, active, t, onOpen, onDelete }) {
+    function NoteCard({ note, qas, pending, active, isDraft, t, onOpen, onActivate, onDelete, onAsk, onCancel, onOpenFile }) {
       const [arm, setArm] = useState(false)
+      const [follow, setFollow] = useState('')
       const timer = useRef(0)
       useEffect(() => () => window.clearTimeout(timer.current), [])
       const askDelete = () => {
@@ -1518,12 +1664,44 @@ window.__ModuleLoader__.load({
           timer.current = window.setTimeout(() => setArm(false), 4000)
         }
       }
-      return h('div', { className: cls('vl-note-card', active && 'on') },
+      const send = () => {
+        const text = follow.trim()
+        if (!text || pending) return
+        setFollow('')
+        onAsk(text)
+      }
+      const bodyClick = (e) => {
+        if (e.target.closest && e.target.closest('textarea,button,select,a,input')) return
+        onActivate?.()
+        if (qas.length) onOpen()
+      }
+      const body = qas.map((qa) => h('div', { key: qa.id },
+        h('div', { className: 'vl-cq' }, qa.q),
+        h('div', { className: 'vl-ca' }, h(Blocks, { blocks: qa.blocks, onOpenFile })),
+      ))
+      const pendingBody = pending ? h('div', null,
+        h('div', { className: 'vl-cq' }, pending.question),
+        h('div', { className: 'vl-ca' }, h(Blocks, { blocks: partialBlocks(pending.text || ''), onOpenFile })),
+        h('p', { className: 'vl-status' }, t('topic.job' + (pending.statusKey === 'writing' ? 'Writing' : pending.statusKey === 'researching' ? 'Researching' : 'Thinking')) + '…'),
+      ) : null
+      const hasBody = qas.length > 0 || !!pending
+      return h('div', {
+        className: cls('vl-note-card', active && 'on'),
+        'data-note-thread': note.thread,
+        title: qas.length ? t('topic.noteOpen') : undefined,
+        onClick: bodyClick,
+      },
         h('div', { className: 'vl-note-quote' }, note.anchor.text),
-        qas.length ? h('div', { className: 'vl-note-answer vl-small vl-muted' }, short(qas[qas.length - 1].q, 70)) : null,
+        hasBody ? h('div', { className: 'vl-note-body' }, body, pendingBody) : null,
+        pending ? null : h('textarea', {
+          className: 'vl-textarea vl-note-input', rows: 2, placeholder: t('topic.placeholderNote'), value: follow,
+          onChange: (e) => setFollow(e.target.value),
+          onKeyDown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); send() } },
+        }),
         h('div', { className: 'vl-note-foot' },
-          h('button', { type: 'button', className: 'vl-btn small', onClick: onOpen }, t('topic.newNote')),
-          h('button', { type: 'button', className: cls('vl-btn small ghost', arm && 'danger'), onClick: askDelete }, arm ? t('common.confirmDelete') : t('common.delete')),
+          !pending ? h('button', { type: 'button', className: 'vl-btn small primary vl-note-send', disabled: !follow.trim(), onClick: send }, t('common.send')) : null,
+          isDraft && !pending ? h('button', { type: 'button', className: 'vl-btn small ghost', onClick: onCancel }, t('common.cancel')) : null,
+          !isDraft ? h('button', { type: 'button', className: cls('vl-btn small ghost', arm && 'danger'), onClick: askDelete }, arm ? t('common.confirmDelete') : t('common.delete')) : null,
         ),
       )
     }
@@ -1544,11 +1722,12 @@ window.__ModuleLoader__.load({
       const [error, setError] = useState('')
       const [page, setPageState] = useState(initialPage || '')
       const [focusQa, setFocusQa] = useState(initialFocus || '')
+      const [focusMark, setFocusMark] = useState(null)
       const [pending, setPending] = useState(null)
       const [input, setInput] = useState('')
       const [retellDraft, setRetellDraft] = useState(null)
       const [draft, setDraft] = useState(null)
-      const [draftText, setDraftText] = useState('')
+      const [visitSeq, setVisitSeq] = useState(0)
       const [activeNote, setActiveNote] = useState(null)
       const [settingsOpen, setSettingsOpen] = useState(false)
       const [filesOpen, setFilesOpen] = useState(false)
@@ -1558,6 +1737,7 @@ window.__ModuleLoader__.load({
       const [toast, setToast] = useState('')
       const toastTimer = useRef(0)
       const mainRef = useRef(null)
+      const railRef = useRef(null)
       const composerRef = useRef(null)
       const pageRef = useRef(page)
       pageRef.current = page
@@ -1660,12 +1840,40 @@ window.__ModuleLoader__.load({
         return an ? plain(an.text) : ''
       }, [topic, retellFor, anchorFor, t])
 
-      const navigateTo = useCallback((thread, focus = '') => {
+      const navigateTo = useCallback((thread, focus = '', mark = null) => {
         setPageState(thread || '')
         setFocusQa(focus || '')
+        setFocusMark(mark || null)
         setActiveNote(null)
         setToolbar(null)
+        setVisitSeq((n) => n + 1)
       }, [])
+
+      // Note cards sit beside the passage they quote (as in the original
+      // vibe-learning): measure anchor positions after each render.
+      useEffect(() => {
+        const rail = railRef.current
+        const main = mainRef.current
+        if (!rail || !main) return
+        const cards = Array.from(rail.querySelectorAll('[data-note-thread]'))
+        if (!cards.length) { rail.style.minHeight = ''; return }
+        if (getComputedStyle(cards[0]).position !== 'absolute') { rail.style.minHeight = ''; return }
+        const base = rail.getBoundingClientRect().top
+        const cse = window.CSS && window.CSS.escape ? window.CSS.escape : (v) => v
+        const items = cards.map((c) => {
+          const th = c.getAttribute('data-note-thread') || ''
+          let a = null
+          try { a = main.querySelector('.vl-cm[data-thread="' + cse(th) + '"]') } catch { /* ignore */ }
+          return { c, want: a ? a.getBoundingClientRect().top - base - 8 : 0, h: c.offsetHeight }
+        }).sort((a, b) => a.want - b.want)
+        const pos = items.map((x) => x.want)
+        const k = items.findIndex((x) => x.c.classList.contains('on'))
+        if (k >= 0) for (let i = k - 1; i >= 0; i--) pos[i] = Math.min(pos[i], pos[i + 1] - items[i].h - 10)
+        for (let i = 0; i < items.length; i++) pos[i] = Math.max(pos[i], i ? pos[i - 1] + items[i - 1].h + 10 : 0)
+        items.forEach((x, i) => { x.c.style.top = Math.round(pos[i]) + 'px' })
+        const last = items.length - 1
+        rail.style.minHeight = Math.ceil(pos[last] + items[last].h + 24) + 'px'
+      })
 
       const openRetell = useCallback((qaId) => {
         const existing = arr(topic?.qas).find((q) => q.retell && q.retell.qa === qaId && q.thread)
@@ -1687,9 +1895,8 @@ window.__ModuleLoader__.load({
         setToolbar(null)
         setError('')
         if (!opts.fromCard) setInput('')
-        if (opts.fromCard) setDraft(null)
         if (retell && retellDraft && retellDraft.thread === thread) setRetellDraft(null)
-        if (opts.thread && opts.thread !== pageRef.current) navigateTo(thread)
+        if (!opts.fromCard && opts.thread && opts.thread !== pageRef.current) navigateTo(thread)
         const initial = { question, thread, anchor, retell, jobId: '', text: '', statusKey: 'thinking' }
         setPending(initial)
         try {
@@ -1700,8 +1907,9 @@ window.__ModuleLoader__.load({
           })
           setPending(null)
           await refreshTopic()
+          if (opts.fromCard) setDraft(null)
           deps.refreshHome()
-          if (out?.qaId) setFocusQa(out.qaId)
+          if (!opts.fromCard && out?.qaId) setFocusQa(out.qaId)
         } catch (e) {
           const code = e?.code || e?.message || ''
           const cancelled = code === 'cancelled'
@@ -1841,8 +2049,9 @@ window.__ModuleLoader__.load({
         if (!qa) return
         if (action === 'note') {
           if (info.in !== 'a') return
-          setDraft({ thread: newId(), anchor: { qa: info.qaId, start: info.start, end: info.end, text: info.text } })
-          setDraftText('')
+          const thread = newId()
+          setDraft({ thread, anchor: { qa: info.qaId, start: info.start, end: info.end, text: info.text } })
+          setActiveNote(thread)
           return
         }
         const key = info.in === 'q' ? 'qmarks' : 'marks'
@@ -1884,6 +2093,10 @@ window.__ModuleLoader__.load({
       }
 
       const notesForPage = currentQAs.flatMap((qa) => notesOn(topic, qa.id))
+      const railNotes = notesForPage.slice()
+      if (draft && draft.anchor && !railNotes.some((n) => n.thread === draft.thread)) {
+        railNotes.push({ thread: draft.thread, anchor: draft.anchor })
+      }
       const tocKids = (thread) => {
         if (thread === '~r') return retellPages(topic)
         const out = []
@@ -1972,7 +2185,7 @@ window.__ModuleLoader__.load({
                 rootStarters.length ? h('div', { className: 'vl-starter-list' }, rootStarters.map((starter, i) => h('button', { key: i, type: 'button', className: 'vl-starter', onClick: () => submitQuestion(starter) }, starter))) : null,
               ) : null,
               currentQAs.map((qa) => h(QAArticle, {
-                key: qa.id,
+                key: qa.id + ':' + visitSeq,
                 qa,
                 topic,
                 t,
@@ -1983,6 +2196,8 @@ window.__ModuleLoader__.load({
                 activeNote,
                 isRetellPage: isRetell,
                 focus: focusQa === qa.id,
+                focusMark: focusQa === qa.id ? focusMark : null,
+                draftAnchor: draft && draft.anchor && draft.anchor.qa === qa.id ? draft : null,
                 onRefresh: refreshTopic,
                 onToast: showToast,
                 onOpenFile: openFile,
@@ -2014,28 +2229,34 @@ window.__ModuleLoader__.load({
               ),
             ),
           ),
-          h('aside', { className: 'vl-rail', 'aria-label': t('topic.rail') },
-            draft ? h('div', { className: 'vl-note-card on' },
-              h('div', { className: 'vl-note-quote' }, draft.anchor.text),
-              h('textarea', { className: 'vl-textarea', rows: 2, placeholder: t('topic.noteDraft'), value: draftText, onChange: (e) => setDraftText(e.target.value) }),
-              h('div', { className: 'vl-note-foot' },
-                h('button', { type: 'button', className: 'vl-btn small primary', onClick: () => { const text = draftText; setDraftText(''); submitQuestion(text, { thread: draft.thread, anchor: draft.anchor, card: true, fromCard: true }) } }, t('common.send')),
-                h('button', { type: 'button', className: 'vl-btn small ghost', onClick: () => { setDraft(null); setDraftText('') } }, t('common.cancel')),
-              ),
-            ) : null,
-            notesForPage.length || draft ? h('p', { className: 'vl-rail-title' }, t('topic.rail')) : null,
-            notesForPage.map((note) => h(NoteCard, {
-              key: note.thread,
-              note,
-              qas: pageQAs(topic, note.thread),
-              active: activeNote === note.thread,
-              t,
-              onOpen: () => navigateTo(note.thread),
-              onDelete: () => deleteCurrentNote(note.thread),
-            })),
+          h('aside', { className: 'vl-rail', ref: railRef, 'aria-label': t('topic.rail') },
+            railNotes.map((note) => {
+              const isDraftNote = !!(draft && draft.thread === note.thread)
+              const qas = pageQAs(topic, note.thread)
+              return h(NoteCard, {
+                key: note.thread,
+                note,
+                qas,
+                pending: pending && pending.thread === note.thread ? pending : null,
+                active: activeNote === note.thread || isDraftNote,
+                isDraft: isDraftNote,
+                t,
+                onOpen: () => navigateTo(note.thread),
+                onActivate: () => setActiveNote(note.thread),
+                onDelete: () => deleteCurrentNote(note.thread),
+                onAsk: (text) => submitQuestion(text, {
+                  thread: note.thread,
+                  ...(qas.length ? {} : { anchor: note.anchor }),
+                  card: true,
+                  fromCard: true,
+                }),
+                onCancel: () => { setDraft(null); setActiveNote(null) },
+                onOpenFile: openFile,
+              })
+            }),
           ),
         ),
-        h(MapModal, { open: mapOpen, topic, t, onClose: () => setMapOpen(false), onNavigate: (thread, qa) => { setMapOpen(false); navigateTo(thread, qa) } }),
+        h(MapModal, { open: mapOpen, topic, t, currentPage: page, onClose: () => setMapOpen(false), onNavigate: (thread, qa, mark) => { setMapOpen(false); navigateTo(thread, qa || '', mark || null) } }),
         toolbar ? h('div', { className: 'vl-toolbar', style: { top: toolbar.top, left: toolbar.left }, onMouseDown: (e) => e.preventDefault() },
           toolbar.info.in === 'a' ? h('button', { type: 'button', onClick: () => toolbarAction('note') }, t('topic.newNote')) : null,
           toolbar.markIndex >= 0 ? h('button', { type: 'button', onClick: () => toolbarAction('unmark') }, t('topic.unmark'))
