@@ -10,6 +10,9 @@ window.__ModuleLoader__.load({
     const h = React.createElement
     const NS = 'vibeLearning'
     let tr = (key) => key
+    // Which page of a step-by-step figure we last showed: kept for the page session
+    // so re-entering a page returns to the same step instead of resetting to 1.
+    const stepMemory = new Map()
 
     /* ------------------------------------------------------------------ */
     /* helpers                                                             */
@@ -614,14 +617,22 @@ window.__ModuleLoader__.load({
     /* blocks                                                              */
     /* ------------------------------------------------------------------ */
 
-    function StepsBlock({ block, onOpenFile, keepable, onKeep, kept }) {
+    function StepsBlock({ block, onOpenFile, keepable, onKeep, kept, stepKey }) {
       const steps = arr(block.steps)
-      const [index, setIndex] = useState(0)
+      const [index, setIndex] = useState(() => {
+        const remembered = stepKey ? stepMemory.get(stepKey) : undefined
+        return Number.isInteger(remembered) ? remembered : 0
+      })
       const rootRef = useRef(null)
       const layer = typeof block.svg === 'string'
       const safe = useMemo(() => layer ? sanitizeSvg(block.svg) : '', [block.svg])
       const total = Math.max(1, steps.length)
       const current = Math.max(0, Math.min(total - 1, index))
+      const setStep = (n) => {
+        const v = Math.max(0, Math.min(total - 1, n))
+        if (stepKey) stepMemory.set(stepKey, v)
+        setIndex(v)
+      }
 
       useEffect(() => {
         const root = rootRef.current
@@ -652,13 +663,13 @@ window.__ModuleLoader__.load({
               ? h('div', { className: 'vl-svg-wrap', dangerouslySetInnerHTML: { __html: sanitizeSvg(currentStep.svg) } })
               : null),
         h('div', { className: 'vl-steps-bar' },
-          h('button', { type: 'button', className: 'vl-btn small', disabled: current === 0, onClick: () => setIndex(Math.max(0, current - 1)) }, '←'),
+          h('button', { type: 'button', className: 'vl-btn small', disabled: current === 0, onClick: () => setStep(current - 1) }, '←'),
           h('div', { className: 'vl-steps-dots' },
             Array.from({ length: total }, (_, i) => h('button', {
               key: i, type: 'button', className: cls('vl-step-dot', i === current && 'on'),
-              'aria-label': String(i + 1), onClick: () => setIndex(i),
+              'aria-label': String(i + 1), onClick: () => setStep(i),
             }))),
-          h('button', { type: 'button', className: 'vl-btn small', disabled: current >= total - 1, onClick: () => setIndex(Math.min(total - 1, current + 1)) }, '→'),
+          h('button', { type: 'button', className: 'vl-btn small', disabled: current >= total - 1, onClick: () => setStep(current + 1) }, '→'),
         ),
         keepable ? h('button', { type: 'button', className: cls('vl-keep-btn', kept && 'on'), onClick: onKeep }, kept ? '★' : '☆') : null,
       )
@@ -705,7 +716,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function ViewBlock({ block, onOpenFile, keepable, onKeep }) {
+    function ViewBlock({ block, onOpenFile, keepable, onKeep, stepKey }) {
       if (block.kind === 'draw') {
         const safe = useMemo(() => sanitizeSvg(block.svg), [block.svg])
         const kept = !!block.kept
@@ -715,20 +726,21 @@ window.__ModuleLoader__.load({
           keepable ? h('button', { type: 'button', className: cls('vl-keep-btn', kept && 'on'), onClick: onKeep }, kept ? '★' : '☆') : null,
         )
       }
-      if (block.kind === 'steps') return h(StepsBlock, { block, onOpenFile, keepable: false, onKeep, kept: false })
+      if (block.kind === 'steps') return h(StepsBlock, { block, onOpenFile, keepable: false, onKeep, kept: false, stepKey })
       if (block.kind === 'compare') return h(CompareBlock, { block })
       if (block.kind === 'instance') return h(InstanceBlock, { block })
       if (block.kind === 'formula') return h(FormulaBlock, { block })
       return null
     }
 
-    function Blocks({ blocks, onOpenFile, keepable = false, onKeep = () => {} }) {
+    function Blocks({ blocks, onOpenFile, keepable = false, onKeep = () => {}, stepKey = '' }) {
       return arr(blocks).map((block, i) => {
         if (!block) return null
         if (block.t === 'text') return h('div', { key: i, className: 'vl-md' }, renderMarkdown(block.md, 'b' + i))
         if (block.t === 'view') return h(ViewBlock, {
           key: i, block, onOpenFile,
           keepable, onKeep: () => onKeep(i),
+          stepKey: stepKey ? stepKey + ':' + i : '',
         })
         if (block.t === 'saved') {
           const name = String(block.path || '').replace(/^\.?\/?files\//, '')
@@ -1344,6 +1356,7 @@ window.__ModuleLoader__.load({
             onOpenFile,
             keepable: !!isRetellPage,
             onKeep: toggleKeep,
+            stepKey: qa.id,
           }),
           qa.interrupted ? h('p', { className: 'vl-small vl-muted' }, t('topic.answerInterrupted')) : null,
         ),
@@ -1677,7 +1690,7 @@ window.__ModuleLoader__.load({
       }
       const body = qas.map((qa) => h('div', { key: qa.id },
         h('div', { className: 'vl-cq' }, qa.q),
-        h('div', { className: 'vl-ca' }, h(Blocks, { blocks: qa.blocks, onOpenFile })),
+        h('div', { className: 'vl-ca' }, h(Blocks, { blocks: qa.blocks, onOpenFile, stepKey: qa.id })),
       ))
       const pendingBody = pending ? h('div', null,
         h('div', { className: 'vl-cq' }, pending.question),
@@ -1727,7 +1740,6 @@ window.__ModuleLoader__.load({
       const [input, setInput] = useState('')
       const [retellDraft, setRetellDraft] = useState(null)
       const [draft, setDraft] = useState(null)
-      const [visitSeq, setVisitSeq] = useState(0)
       const [activeNote, setActiveNote] = useState(null)
       const [settingsOpen, setSettingsOpen] = useState(false)
       const [filesOpen, setFilesOpen] = useState(false)
@@ -1846,7 +1858,6 @@ window.__ModuleLoader__.load({
         setFocusMark(mark || null)
         setActiveNote(null)
         setToolbar(null)
-        setVisitSeq((n) => n + 1)
       }, [])
 
       // Note cards sit beside the passage they quote (as in the original
@@ -2185,7 +2196,7 @@ window.__ModuleLoader__.load({
                 rootStarters.length ? h('div', { className: 'vl-starter-list' }, rootStarters.map((starter, i) => h('button', { key: i, type: 'button', className: 'vl-starter', onClick: () => submitQuestion(starter) }, starter))) : null,
               ) : null,
               currentQAs.map((qa) => h(QAArticle, {
-                key: qa.id + ':' + visitSeq,
+                key: qa.id,
                 qa,
                 topic,
                 t,
