@@ -1,8 +1,8 @@
-# Vibe Learning
+# Dsh-Vibe-Learning
 
 **Start learning in DeepSeek Harness with a question you actually have.**
 
-[中文](README.md)
+English | [中文](README.md)
 
 Vibe Learning is a native learning plugin for DeepSeek Harness (DSH). It adds a **Learning** panel to the sidebar and turns "ask → illustrated explanation → ask about a passage and take notes → retell → self-test → spaced review" into one continuous flow. Everything stays inside DSH.
 

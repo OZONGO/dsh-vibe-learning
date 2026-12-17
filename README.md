@@ -1,8 +1,8 @@
-# Vibe Learning
+# Dsh-Vibe-Learning
 
 **在 DeepSeek Harness 里，从一个真正想问的问题开始学。**
 
-[English](README.en.md)
+中文 | [English](README.en.md)
 
 Vibe Learning 是 DeepSeek Harness（DSH）的原生学习插件：侧边栏多出一个「学习」面板，把「提问 → 图文讲解 → 追问记笔记 → 复述 → 自测 → 间隔复习」串成一条线，所有内容都留在 DSH 里。
 
