@@ -1,8 +1,9 @@
 {
-  "name": "dsh-vibe-learning",
+  "name": "@ozongo/dsh-vibe-learning",
   "version": "0.1.0",
-  "private": true,
   "description": "Vibe Learning for DeepSeek Harness: ask a question, get an illustrated explanation, retell it, and revisit it later.",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/OZONGO/dsh-vibe-learning.git" },
   "type": "module",
   "main": "./src/host/index.js",
   "exports": {

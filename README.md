@@ -4,7 +4,11 @@
 
 Vibe Learning 是 DeepSeek Harness（DSH）的原生学习插件：侧边栏多出一个「学习」面板，把「提问 → 图文讲解 → 追问记笔记 → 复述 → 自测 → 间隔复习」串成一条线，所有内容都留在 DSH 里。
 
-[![npm version](https://img.shields.io/npm/v/dsh-vibe-learning.svg)](https://www.npmjs.com/package/dsh-vibe-learning)
+## 来源与致谢
+
+本项目移植自 [Tasihi89/vibe-learning](https://github.com/Tasihi89/vibe-learning)（MIT License），在其基础上适配 DeepSeek Harness。原始版权归 Tasihi89 所有，详见 [LICENSE](LICENSE)。
+
+[![npm version](https://img.shields.io/npm/v/@ozongo/dsh-vibe-learning.svg)](https://www.npmjs.com/package/@ozongo/dsh-vibe-learning)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 `DSH ^0.3.0-rc.3` · `Windows Desktop` · `中文 / English` · 无需独立服务
@@ -32,18 +36,16 @@ Vibe Learning 是 DeepSeek Harness（DSH）的原生学习插件：侧边栏多�
 | **复述** | **复习** |
 | ![复述](docs/screenshots/retell.png) | ![复习](docs/screenshots/review.png) |
 
-更多截图：`docs/screenshots/`（主题「设置」`settings.png`、首页「设置」`home-settings.png`、滚动后固定的顶栏 `sticky-topbar.png`）。
-
 ## 安装
 
-### DSH Desktop / dsh-market（推荐）
+### DSH Desktop（推荐）
 
-打开 DSH Desktop 的 **插件** 页，搜索 **Vibe Learning**（包名 `dsh-vibe-learning`）并安装；也可以在 [dsh-market](https://dshmarket.com/) 搜索后一键安装。安装启用后，侧边栏会出现「学习」入口（看不到就刷新一下 DSH 页面）。
+打开 DSH Desktop 的 **插件** 页，搜索 **@ozongo/dsh-vibe-learning** 并安装。安装启用后，侧边栏会出现「学习」入口（看不到就刷新一下 DSH 页面）。
 
 ### 通过 npm / dsh CLI（web 等 profile）
 
 ```bash
-dsh plugin --profile web add dsh-vibe-learning
+dsh plugin --profile web add @ozongo/dsh-vibe-learning
 ```
 
 把 `web` 换成目标 profile 名（如 `tui`）。**DSH Desktop 的 `desktop` profile 由 Electron 应用自己管理**：请在桌面端的插件页（或 dsh-market）里安装；用 npm 安装的 `dsh` 命令会拒绝管理 `desktop` profile。
@@ -54,9 +56,6 @@ dsh plugin --profile web add dsh-vibe-learning
 - 目前只在 **Windows Desktop** 的 DSH 上验证过
 - 需要一个在 DSH 里已经配置好、可用的模型（默认跟随 DSH 的当前默认模型）
 
-### 需要填哪些配置或密钥
-
-**不用填。** 这个插件没有自己的账号、API Key 或服务器：模型调用走你已经在 DSH 里配好的模型 provider，联网也只走 DSH 自带的 `web.search` / `web.fetch`。装好就能用。
 
 ## 怎么用（30 秒版）
 
@@ -94,17 +93,10 @@ dsh plugin --profile web add dsh-vibe-learning
 | `settings.json` | 首页「设置」保存的新主题默认模型、默认读取权限 |
 | `_deleted/<时间>-<id>/` | 删除的软删除副本（可在磁盘上找回或删掉） |
 
-除此之外不写任何地方。没有导出 / 导入。
-
 ### 模型请求与外部连接
 
 - 背景准备、每个回答、复述反馈、自测生成与批改都会调用 **DSH 当前默认模型**（或在「设置」里为该主题指定的模型）。这会按你 DSH 模型的计费方式产生请求。
-- 没有独立于 DSH 的模型调用，没有自己的后端，没有遥测或统计上报。
 - 关闭或卸载插件后：不再发起模型请求，也不再显示「学习」面板；已经创建的主题仍保存在上述目录。
-
-## 已知边界（第一版）
-
-不做跨主题搜索；不做课程/视频；不做旧版的 tree/web/flow 图式；不做导出/导入；不给主 agent 增加学习工具。目前只支持 Windows Desktop 的 DSH。
 
 ## 开发
 
@@ -129,52 +121,4 @@ npm test           # node --test（7 个单测）
 npm run check      # 校验 lib/client.js 是最新构建
 ```
 
-本地开发时，把该目录交给 DSH 的 plugin manager 安装（`plugin_manager` 的 `install_bundle`，target 为本目录绝对路径），或在 DSH Desktop 的插件页选择本地目录。修改客户端源码后需 `npm run build` 并刷新 DSH 页面。验证记录见 [docs/VERIFICATION.md](docs/VERIFICATION.md)。
-
-## License
-
-[MIT](LICENSE)
-
----
-
-## English
-
-**Vibe Learning is a native learning plugin for DeepSeek Harness (DSH).** It adds a **学习 / Learning** panel to the sidebar and brings one complete loop into DSH: ask a question → get an illustrated explanation → ask about a passage and keep notes → retell it in your own words → take a self-test → review it later.
-
-### What you get
-
-- **One sentence opens a topic.** Type in 「想学什么？」 or run `/learn <a question>` in a conversation. That sentence is the first question and is answered immediately, while the topic is prepared in the background.
-- **Illustrated answers** with optional `draw`, interactive `steps` (‹ › or dots), `compare`, `instance`, and `formula` blocks.
-- **Ask about this + notes + highlights.** Select text to get a floating toolbar; note cards sit beside the passage they quote, hold the Q&A and a follow-up box, and expand to a full page on click.
-- **Map.** One block per page, growing left to right; question rows, marks and notes are connected by lines and clickable.
-- **Retell** the answer in your own words and get a corrected model drawn from it (★ saves it to the home page's mental models).
-- **Self-test**: 2–4 choice/short questions per answer with per-question feedback. Wrong answers enter review automatically.
-- **Light spaced review**: the home page shows 「今天回来看看」 when items are due — at most 5 a day, reveal answer first, then rate 忘记 / 模糊 / 记得.
-- **Settings**: home-level defaults for new topics (model, read permission) and per-topic model overrides and read permissions.
-
-### Install
-
-- **DSH Desktop / dsh-market (recommended):** open the **Plugins** page in DSH Desktop, search for **Vibe Learning** (package `dsh-vibe-learning`) and install — or install it from [dsh-market](https://dshmarket.com/).
-- **DSH CLI (web and other profiles):**
-
-  ```bash
-  dsh plugin --profile web add dsh-vibe-learning
-  ```
-
-  The `desktop` profile is managed by the Electron app itself — use the Desktop Plugins page or dsh-market for it.
-
-**Requirements:** DeepSeek Harness `^0.3.0-rc.3`, Node.js `>=24.22.3`, Windows Desktop (the only platform tested so far), and a model configured in DSH. **No API keys or extra configuration are needed:** model calls use your configured DSH model provider, and web access uses DSH's own `web.search` / `web.fetch`.
-
-### Permissions & data
-
-Each topic has its own read permission: **this topic's files only** (default), **selected folders**, or **the whole computer** (credentials, private keys, `.ssh`/`.aws` and DSH credential files stay blocked). Only you can grant or change it in Settings. Writes go only to `topics/<id>/files/` inside `<DSH_HOME>/data/vibe-learning/`; nothing else is written. Soft-deleted topics go to `_deleted/`.
-
-Answers, retells, self-tests and grading call your current DSH default model (or the per-topic override). There is no separate backend, no telemetry, and no model calls outside DSH. Turn the plugin off and it stops making requests; saved topics stay on disk. See the Chinese section above for the full details.
-
-### Development
-
-`npm install && npm run build && npm test` (7 unit tests). Source layout: `src/host/*` (DSH Host plugin, remote service, storage, prompts, permissions), `src/client/*` (React panel plus zh/en copy), generated bundle at `lib/client.js`. Verification notes: [docs/VERIFICATION.md](docs/VERIFICATION.md).
-
-### License
-
-[MIT](LICENSE)
+本地开发时，把该目录交给 DSH 的 plugin manager 安装（`plugin_manager` 的 `install_bundle`，target 为本目录绝对路径），或在 DSH Desktop 的插件页选择本地目录。修改客户端源码后需 `npm run build` 并刷新 DSH 页面。
