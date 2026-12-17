@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Vibe Learning",
+    "description": "Open Vibe Learning from the sidebar entry 「学习」: type what you want to learn in 「想学什么？」 or run /learn <a question> in any conversation. Topics get background preparation and illustrated answers (draw / steps / compare / instance / formula) from the current DSH model. Select text to ask about it and keep notes, retell the answer to get a model drawn from your own words, take a self-test, or add an answer to review. The home page's 「今天回来看看」 shows at most 5 due review items a day with Again / Hard / Good ratings. Each topic has its own read permission (topic files only / named folders / whole computer, still blocking secrets and DSH credentials), writes only go to the topic files/. Data lives in DSH_HOME/data/vibe-learning. It calls your current DSH default model as needed; turning the plugin off stops those calls and keeps saved topics. No cross-topic search, export/import or dashboards."
+  }
+}
