@@ -13,7 +13,7 @@ Vibe Learning 是 DeepSeek Harness（DSH）的原生学习插件：侧边栏多�
 [![npm version](https://img.shields.io/npm/v/@ozongo/dsh-vibe-learning.svg)](https://www.npmjs.com/package/@ozongo/dsh-vibe-learning)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-`DSH ^0.3.0-rc.3` · `Windows Desktop` · `中文 / English` · 无需独立服务
+`DSH ^0.3.0-rc.4` · `Windows Desktop` · `中文 / English` · 无需独立服务
 
 ![Vibe Learning 首页](docs/screenshots/home.png)
 
@@ -56,7 +56,7 @@ dsh plugin --profile web add @ozongo/dsh-vibe-learning
 
 ### 环境要求
 
-- DeepSeek Harness `^0.3.0-rc.3`（`engines.dsh`），Node.js `>=24.22.3`
+- DeepSeek Harness `^0.3.0-rc.4`（`engines.dsh`），Node.js `>=24.22.3`
 - 目前只在 **Windows Desktop** 的 DSH 上验证过
 - 需要一个在 DSH 里已经配置好、可用的模型（默认跟随 DSH 的当前默认模型）
 
@@ -113,16 +113,16 @@ src/host/agents.js         隐藏子 agent + vibe_read / vibe_search / vibe_fetc
 src/host/permissions.js    读取权限边界
 src/client/index.jsx       客户端面板（React on DSH Slot）
 src/client/dictionary.js   中 / 英 UI 文案
-lib/client.js              由 npm run build 生成的客户端 bundle
+lib/client.js              由 pnpm run build 生成的客户端 bundle
 scripts/build-client.mjs   esbuild 打包脚本
 test/core.test.mjs         node:test 纯逻辑单测
 ```
 
 ```bash
-npm install        # 安装两个 DSH 运行时依赖
-npm run build      # esbuild -> lib/client.js
-npm test           # node --test（7 个单测）
-npm run check      # 校验 lib/client.js 是最新构建
+pnpm install       # 安装开发/测试依赖（运行时 DSH 包用 DSH 安装里的版本）
+pnpm run build     # esbuild -> lib/client.js
+pnpm test          # node --test（7 个单测）
+pnpm run check     # 校验 lib/client.js 是最新构建
 ```
 
-本地开发时，把该目录交给 DSH 的 plugin manager 安装（`plugin_manager` 的 `install_bundle`，target 为本目录绝对路径），或在 DSH Desktop 的插件页选择本地目录。修改客户端源码后需 `npm run build` 并刷新 DSH 页面。
+本地开发时，把该目录交给 DSH 的 plugin manager 安装（`plugin_manager` 的 `install_bundle`，target 为本目录绝对路径），或在 DSH Desktop 的插件页选择本地目录。修改客户端源码后需 `pnpm run build` 并刷新 DSH 页面。
