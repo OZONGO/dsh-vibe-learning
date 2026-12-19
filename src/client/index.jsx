@@ -3,7 +3,7 @@ import { REMOTE_METHODS, REMOTE_PACKAGE, REMOTE_NAMESPACE } from '../host/remote
 import { zh, en } from './dictionary.js'
 
 window.__ModuleLoader__.load({
-  id: 'dsh-vibe-learning',
+  id: '@ozongo/dsh-vibe-learning',
   factory(require) {
     const React = require('react')
     const { useState, useEffect, useRef, useMemo, useCallback, useSyncExternalStore, Fragment } = React

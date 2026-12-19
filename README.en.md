@@ -11,6 +11,7 @@ Vibe Learning is a native learning plugin for DeepSeek Harness (DSH). It adds a 
 This project is a port of [Tasihi89/vibe-learning](https://github.com/Tasihi89/vibe-learning) (MIT License), adapted for DeepSeek Harness. The original copyright belongs to Tasihi89; see [LICENSE](LICENSE).
 
 [![npm version](https://img.shields.io/npm/v/@ozongo/dsh-vibe-learning.svg)](https://www.npmjs.com/package/@ozongo/dsh-vibe-learning)
+[![version](https://img.shields.io/badge/version-0.1.4-blue.svg)](https://www.npmjs.com/package/@ozongo/dsh-vibe-learning)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 `DSH ^0.3.0-rc.4` · `Windows Desktop` · `中文 / English` · no separate service required
