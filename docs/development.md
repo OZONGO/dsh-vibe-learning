@@ -315,7 +315,7 @@ pnpm run check
 2. `pnpm run check`。
 3. `pnpm test`（12/12）。
 4. 按 § 6 走对应回归。
-5. 检查 `git status`：不要提交 `.tmp/`、`test/.tmp/`、`.tools/`、`node_modules/`、`vibe-learning/`（都已 gitignore）；不要把用户真实数据或个人信息带进提交。
+5. 检查 `git status`：不要提交 `.tmp/`、`test/.tmp/`、`.tools/`、`node_modules/`、`references/`（都已 gitignore）；不要把用户真实数据或个人信息带进提交。
 6. 提交说明写清改了什么；设计决定写进文档。
 
 ### 7.2 版本号与 README 徽章
@@ -331,7 +331,7 @@ pnpm run check
 ### 7.3 本地 git
 
 - 只做本地提交；推送前问用户。
-- `vibe-learning/` 是上游参考实现，已被 `.gitignore` 忽略，不参与提交与构建。
+- `references/` 下的 `vibe-learning/`（上游参考实现）和 `open-intelligent-ui/`（ChatGPT Intelligent UI 的开源复刻）只作参考，已被 `.gitignore` 忽略，不参与提交与构建。
 
 ## 8. 维护约定
 

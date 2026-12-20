@@ -25,7 +25,7 @@
 
 ### 与上游 `vibe-learning` 的关系
 
-仓库里的 [`vibe-learning/`](../vibe-learning/) 是上游的原始参考实现，**只作对照，不参与构建**（已被 `.gitignore` 忽略，自带 `.git`）。本插件是把它重新做成 DSH 原生插件，不是给上游套壳：
+仓库里的 [`references/vibe-learning/`](../references/vibe-learning/) 是上游的原始参考实现，**只作对照，不参与构建**（已被 `.gitignore` 忽略，自带 `.git`）。本插件是把它重新做成 DSH 原生插件，不是给上游套壳：
 
 | 上游 vibe-learning | 本插件（dsh-vibe-learning） |
 | --- | --- |
@@ -243,12 +243,13 @@ dsh plugin --profile web update @ozongo/dsh-vibe-learning
 | [test/client-bundle.test.mjs](../test/client-bundle.test.mjs) | 5 个 bundle、README 徽章、字典与示例题目池校验 |
 | `docs/` | 这四篇文档 + `screenshots/` 截图 |
 | [submission/](../submission/) | dsh-market 提交描述（`OZONGO__dsh-vibe-learning.yml`） |
-| [vibe-learning/](../vibe-learning/) | 上游原始实现，只作参考（已 gitignore，不参与构建） |
+| [references/vibe-learning/](../references/vibe-learning/) | 上游原始实现，只作参考（已 gitignore，不参与构建） |
+| [references/open-intelligent-ui/](../references/open-intelligent-ui/) | ChatGPT Intelligent UI 的开源复刻，只作参考（已 gitignore，不参与构建） |
 | `.tools/` | 独立的 npm 工程，只装 esbuild（已 gitignore；新克隆需自建 `.tools/package.json`，见 [开发方式 §1.2](./development.md#12-首次准备)） |
 
 ## 10. 设计取向
 
-来自上游的设计记录（[vibe-learning/docs/design.md](../vibe-learning/docs/design.md)），移植时保持不变：
+来自上游的设计记录（[vibe-learning/docs/design.md](../references/vibe-learning/docs/design.md)），移植时保持不变：
 
 - **少就是好。** 加功能前先想能不能不加；不做统计看板、打卡、学习路径。
 - **页面上不放操作说明。** 只留状态（正在准备、在想、在写、在查资料、已停止）；新用户怎么用写在 README。

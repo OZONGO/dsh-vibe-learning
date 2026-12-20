@@ -3,5 +3,5 @@ node_modules/
 .tmp/
 test/.tmp/
 *.tmp
-# Original macOS reference implementation (has its own git history; kept for reference only)
-vibe-learning/
+# Local reference projects (kept for reference only; not built or committed)
+references/

@@ -40,7 +40,7 @@ pnpm test                       # node:test
 - 回答 / 画图质量问题优先改 `prompts/answer-spec.md`，不要先改代码。
 - 新增 UI 文案同时加 `src/client/dictionary.js` 的 `zh` / `en`，两边 key 集合必须一致。
 - 改数据字段前读 `docs/architecture.md` §5（数据模型）；客户端组件与远程 API 契约在 `docs/component-api.md`。
-- `vibe-learning/` 是上游的原始参考实现（自带 `.git`，已 gitignore，不参与构建 / 测试），它的 `vibe-learning/AGENTS.md` 讲的是另一个产品，不适用于本插件源码。
+- `references/vibe-learning/` 是上游的原始参考实现（自带 `.git`，已 gitignore，不参与构建 / 测试），它的 `references/vibe-learning/AGENTS.md` 讲的是另一个产品，不适用于本插件源码。`references/open-intelligent-ui/` 是 ChatGPT Intelligent UI 的开源复刻，也只作参考。
 
 ## 文档同步
 
