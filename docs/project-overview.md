@@ -170,9 +170,13 @@ createTopic ──► 后台 prepare：标题 / 范围 / 底稿 / 来源 / start
 
 ## 7. 安装与要求
 
-### DSH Desktop（推荐）
+### dsh-market 插件市场（推荐）
 
-打开 DSH Desktop 的 **插件** 页，搜索 **@ozongo/dsh-vibe-learning** 并安装。启用后侧边栏会出现「学习」入口（看不到就刷新一下 DSH 页面）。
+若安装了 dsh-market 插件，在插件市场页面搜索 **dsh-vibe-learning** 安装。启用后侧边栏会出现「学习」入口。
+
+### DSH Desktop
+
+打开 DSH Desktop 的 **插件** 页，搜索 **@ozongo/dsh-vibe-learning** 并安装。
 
 ### 通过 npm / dsh CLI（web 等 profile）
 
@@ -180,7 +184,9 @@ createTopic ──► 后台 prepare：标题 / 范围 / 底稿 / 来源 / start
 dsh plugin --profile web add @ozongo/dsh-vibe-learning
 ```
 
-把 `web` 换成目标 profile 名（如 `tui`）。**DSH Desktop 的 `desktop` profile 由 Electron 应用自己管理**：请在桌面端的插件页（或 dsh-market）里安装；用 npm 安装的 `dsh` 命令会拒绝管理 `desktop` profile。
+把 `web` 换成目标 profile 名（如 `tui`）。
+
+**DSH Desktop 的 `desktop` profile 由 Electron 应用自己管理**：请在桌面端的插件页（或 dsh-market）里安装；用 npm 安装的 `dsh` 命令会拒绝管理 `desktop` profile。
 
 ### 环境要求
 

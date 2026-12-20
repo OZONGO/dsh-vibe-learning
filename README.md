@@ -43,9 +43,13 @@ Vibe Learning 是 DeepSeek Harness（DSH）的原生学习插件：侧边栏多�
 
 ## 安装
 
-### DSH Desktop（推荐）
+### dsh-market 插件市场（推荐）
 
-打开 DSH Desktop 的 **插件** 页，搜索 **@ozongo/dsh-vibe-learning** 并安装。安装启用后，侧边栏会出现「学习」入口（看不到就刷新一下 DSH 页面）。
+若安装了 dsh-market 插件，在插件市场页面搜索 **dsh-vibe-learning** 安装。安装启用后，侧边栏会出现「学习」入口。
+
+### DSH Desktop
+
+打开 DSH Desktop 的 **插件** 页，搜索 **@ozongo/dsh-vibe-learning** 并安装。
 
 ### 通过 npm / dsh CLI（web 等 profile）
 
@@ -53,7 +57,9 @@ Vibe Learning 是 DeepSeek Harness（DSH）的原生学习插件：侧边栏多�
 dsh plugin --profile web add @ozongo/dsh-vibe-learning
 ```
 
-把 `web` 换成目标 profile 名（如 `tui`）。**DSH Desktop 的 `desktop` profile 由 Electron 应用自己管理**：请在桌面端的插件页（或 dsh-market）里安装；用 npm 安装的 `dsh` 命令会拒绝管理 `desktop` profile。
+把 `web` 换成目标 profile 名（如 `tui`）。
+
+**DSH Desktop 的 `desktop` profile 由 Electron 应用自己管理**：请在桌面端的插件页（或 dsh-market）里安装；用 npm 安装的 `dsh` 命令会拒绝管理 `desktop` profile。
 
 ### 环境要求
 

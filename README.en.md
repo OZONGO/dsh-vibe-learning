@@ -43,9 +43,13 @@ This project is a port of [Tasihi89/vibe-learning](https://github.com/Tasihi89/v
 
 ## Install
 
-### DSH Desktop (recommended)
+### dsh-market plugin marketplace (recommended)
 
-Open the **Plugins** page in DSH Desktop, search for **@ozongo/dsh-vibe-learning** and install it. Once enabled, a **Learning** entry appears in the sidebar (refresh the DSH page if you do not see it).
+If the dsh-market plugin is installed, search for **dsh-vibe-learning** in the plugin marketplace and install it. Once enabled, a **Learning** entry appears in the sidebar.
+
+### DSH Desktop
+
+Open the **Plugins** page in DSH Desktop, search for **@ozongo/dsh-vibe-learning** and install it.
 
 ### Via npm / dsh CLI (web and other profiles)
 
@@ -53,7 +57,9 @@ Open the **Plugins** page in DSH Desktop, search for **@ozongo/dsh-vibe-learning
 dsh plugin --profile web add @ozongo/dsh-vibe-learning
 ```
 
-Replace `web` with the target profile name (e.g. `tui`). **The `desktop` profile of DSH Desktop is managed by the Electron app itself**: install from the desktop plugin page (or dsh-market); the npm-installed `dsh` command refuses to manage the `desktop` profile.
+Replace `web` with the target profile name (e.g. `tui`).
+
+**The `desktop` profile of DSH Desktop is managed by the Electron app itself**: install from the desktop plugin page (or dsh-market); the npm-installed `dsh` command refuses to manage the `desktop` profile.
 
 ### Requirements
 
