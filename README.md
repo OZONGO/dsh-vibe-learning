@@ -1,10 +1,10 @@
 # Dsh-Vibe-Learning
 
-**在 DeepSeek Harness 里，从一个真正想问的问题开始学。**
+**在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 里，从一个真正想问的问题开始学。**
 
 中文 | [English](README.en.md)
 
-Vibe Learning 是 DeepSeek Harness（DSH）的原生学习插件：侧边栏多出一个「学习」面板，把「提问 → 图文讲解 → 追问记笔记 → 复述 → 自测 → 间隔复习」串成一条线，所有内容都留在 DSH 里。
+**dsh-vibe-learning** 是 DeepSeek Harness(DSH)的原生学习插件：侧边栏多出一个 **「学习」** 面板，把「提问 → 图文讲解 → 追问记笔记 → 复述 → 自测 → 间隔复习」串成一条线，所有内容都留在 DSH 里。
 
 ## 来源与致谢
 
@@ -14,7 +14,7 @@ Vibe Learning 是 DeepSeek Harness（DSH）的原生学习插件：侧边栏多�
 [![version](https://img.shields.io/badge/version-0.1.5-blue.svg)](https://www.npmjs.com/package/@ozongo/dsh-vibe-learning)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-`DSH ^0.3.0-rc.4` · `Windows Desktop` · `中文 / English` · 无需独立服务
+`DSH ^0.3.0-rc.1` · `中文 / English` · `无需独立服务`
 
 ![Vibe Learning 首页](docs/screenshots/home.png)
 
@@ -71,7 +71,7 @@ dsh plugin --profile web update @ozongo/dsh-vibe-learning
 
 ### 环境要求
 
-- DeepSeek Harness `^0.3.0-rc.4`（`engines.dsh`），Node.js `>=24.22.3`
+- DeepSeek Harness `^0.3.0-rc.1`（`engines.dsh`），Node.js `>=24.22.3`
 - 目前只在 **Windows Desktop** 的 DSH 上验证过
 - 需要一个在 DSH 里已经配置好、可用的模型（默认跟随 DSH 的当前默认模型）
 

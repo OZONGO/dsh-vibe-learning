@@ -1,10 +1,10 @@
 # Dsh-Vibe-Learning
 
-**Start learning in DeepSeek Harness with a question you actually have.**
+**Start learning in [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) with a question you actually have.**
 
 English | [中文](README.md)
 
-Vibe Learning is a native learning plugin for DeepSeek Harness (DSH). It adds a **Learning** panel to the sidebar and turns "ask → illustrated explanation → ask about a passage and take notes → retell → self-test → spaced review" into one continuous flow. Everything stays inside DSH.
+**dsh-vibe-learning** is a native learning plugin for DeepSeek Harness (DSH): it adds a **Learning** panel to the sidebar and turns "ask → illustrated explanation → ask about a passage and take notes → retell → self-test → spaced review" into one continuous flow. Everything stays inside DSH.
 
 ## Credits
 
@@ -14,7 +14,7 @@ This project is a port of [Tasihi89/vibe-learning](https://github.com/Tasihi89/v
 [![version](https://img.shields.io/badge/version-0.1.5-blue.svg)](https://www.npmjs.com/package/@ozongo/dsh-vibe-learning)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-`DSH ^0.3.0-rc.4` · `Windows Desktop` · `中文 / English` · no separate service required
+`DSH ^0.3.0-rc.1` · `中文 / English` · `no separate service required`
 
 ![Vibe Learning home](docs/screenshots/home.png)
 
@@ -71,7 +71,7 @@ Replace `web` with the target profile name.
 
 ### Requirements
 
-- DeepSeek Harness `^0.3.0-rc.4` (`engines.dsh`), Node.js `>=24.22.3`
+- DeepSeek Harness `^0.3.0-rc.1` (`engines.dsh`), Node.js `>=24.22.3`
 - So far verified only on **Windows Desktop** builds of DSH
 - A working model already configured in DSH (by default it follows DSH's current default model)
 

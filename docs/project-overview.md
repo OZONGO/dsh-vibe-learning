@@ -18,7 +18,7 @@
 | 当前版本 | `0.1.5` |
 | 许可 | MIT（见 [LICENSE](../LICENSE)） |
 | 来源 | 移植自 [Tasihi89/vibe-learning](https://github.com/Tasihi89/vibe-learning)（MIT），原版权归 Tasihi89 所有 |
-| 运行环境 | DeepSeek Harness `^0.3.0-rc.4`，Node.js `>=24.22.3` |
+| 运行环境 | DeepSeek Harness `^0.3.0-rc.1`，Node.js `>=24.22.3` |
 | 已验证平台 | Windows Desktop 版 DSH（其他平台未验证） |
 | 界面语言 | 中文 / English |
 | 独立服务 | 不需要。Host 代码跑在 DSH 进程里，页面是 DSH Web 客户端里的一个 slot |
@@ -69,7 +69,8 @@ createTopic ──► 后台 prepare：标题 / 范围 / 底稿 / 来源 / start
 
 | 功能 | 用户入口 | 说明 | 主要数据 |
 | --- | --- | --- | --- |
-| 新主题 + 立即回答 | 首页输入框 / 3 个 starter / `/learn 一句话` | 建主题、带默认设置、起 `prepare` 任务，同时立刻问第一句 | `topic.json`、`pendingOpen` |
+| 新主题 + 立即回答 | 首页输入框 / 随机 3 道示例题目 / `/learn 一句话` | 建主题、带默认设置、起 `prepare` 任务，同时立刻问第一句 | `topic.json`、`pendingOpen` |
+| 首页示例题目 | 首页输入框下（有主题也显示） | 100 道池每次进入 / 刷新随机抽 3 道；点击只填入输入框，不发送 | `home.starter.0–99` |
 | 后台准备 | 新建主题时自动 | 生成 `title`、`scope`、`brief`、`sources`、`starters` | 同上 |
 | 图文讲解 | 主题页输入框 | `text` 块 + `view` 块：`draw`、`steps`、`compare`、`instance`、`formula` | `qas[].blocks` |
 | 问这段（备注） | 选中回答文字 → 工具条「问这段」 | 右侧卡片对齐引用的段落，可继续追问；点开成整页；可嵌套 | `thread`、`anchor` |
@@ -198,7 +199,7 @@ dsh plugin --profile web update @ozongo/dsh-vibe-learning
 
 ### 环境要求
 
-- DeepSeek Harness `^0.3.0-rc.4`（`engines.dsh`），Node.js `>=24.22.3`
+- DeepSeek Harness `^0.3.0-rc.1`（`engines.dsh`），Node.js `>=24.22.3`
 - 目前只在 **Windows Desktop** 的 DSH 上验证过
 - 需要一个在 DSH 里已经配置好、可用的模型（默认跟随 DSH 的当前默认模型）
 
@@ -230,15 +231,16 @@ dsh plugin --profile web update @ozongo/dsh-vibe-learning
 | [src/host/permissions.js](../src/host/permissions.js) | 读取权限边界（`readAllowed`、`isWritableFile`） |
 | [src/host/remote.js](../src/host/remote.js) | `REMOTE_METHODS`、typert descriptor、`mountVibeLearningRemote` |
 | [src/shared/parse.js](../src/shared/parse.js) | 回答 JSON 行解析：`scan` / `repair` / `toBlocks` / `parseAnswer` |
+| [src/shared/starters.js](../src/shared/starters.js) | 首页示例题目池的随机抽取：`STARTER_COUNT` / `pickStarters` |
 | [src/client/index.jsx](../src/client/index.jsx) | 客户端全部 React 组件与注册逻辑（单个大文件，约 2650 行） |
-| [src/client/dictionary.js](../src/client/dictionary.js) | 中 / 英 UI 文案（161 个 key，两种语言一一对应） |
+| [src/client/dictionary.js](../src/client/dictionary.js) | 中 / 英 UI 文案（258 个 key，两种语言一一对应；含 100 道首页示例题目） |
 | [prompts/answer-spec.md](../prompts/answer-spec.md) | 回答格式（模型每次都会读到的全文） |
 | [prompts/topic-spec.md](../prompts/topic-spec.md) | 开题格式（标题 / 范围 / 底稿 / 来源 / starter） |
 | [locale/zh.json](../locale/zh.json)、[locale/en.json](../locale/en.json) | 插件在 DSH 插件页里的标题与描述 |
 | [lib/client.js](../lib/client.js) | `pnpm run build` 生成的客户端 bundle（别手改） |
 | [scripts/build-client.mjs](../scripts/build-client.mjs) | esbuild 打包脚本（`--check` 只比较） |
 | [test/core.test.mjs](../test/core.test.mjs) | 7 个 Host / 纯逻辑单测 |
-| [test/client-bundle.test.mjs](../test/client-bundle.test.mjs) | 3 个 bundle、README 徽章与字典校验 |
+| [test/client-bundle.test.mjs](../test/client-bundle.test.mjs) | 5 个 bundle、README 徽章、字典与示例题目池校验 |
 | `docs/` | 这四篇文档 + `screenshots/` 截图 |
 | [submission/](../submission/) | dsh-market 提交描述（`OZONGO__dsh-vibe-learning.yml`） |
 | [vibe-learning/](../vibe-learning/) | 上游原始实现，只作参考（已 gitignore，不参与构建） |

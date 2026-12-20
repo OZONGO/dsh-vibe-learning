@@ -115,7 +115,7 @@ window.__ModuleLoader__.load({
 ### 3.3 t 与 locale
 
 - `t = ctx.locale.bind('vibeLearning')`；`t(key, params?)` 用 `params` 填 `{name}` 占位符（例如 `t('home.questionCount', { n })`、`t('topic.retellOf', { q })`、`t('topic.savedFiles', { name })`、`t('review.source', { title })`）。
-- 字典在 [src/client/dictionary.js](../src/client/dictionary.js)：`zh` 与 `en` 各 161 个 key，key 集合必须一致（当前一致）。key 命名：`home.*`、`topic.*`、`review.*`、`common.*`、`toast.*`、`settings.*`、`sidebar.*`，另有 `nav`、`title`。9 个颜色名称用 `topic.color.<key>`（与 `PALETTE` 的 key 对应）。
+- 字典在 [src/client/dictionary.js](../src/client/dictionary.js)：`zh` 与 `en` 各 258 个 key，key 集合必须一致（当前一致）。key 命名：`home.*`、`topic.*`、`review.*`、`common.*`、`toast.*`、`settings.*`、`sidebar.*`，另有 `nav`、`title`。9 个颜色名称用 `topic.color.<key>`（与 `PALETTE` 的 key 对应）。`home.starter.0–99` 是 100 道首页示例题目（中英各 100 条）。
 - `locale/zh.json` / `locale/en.json` 是**插件元数据**（插件页的标题与描述），与 UI 字典无关。
 - 非组件辅助函数（如 `InstanceBlock` 里的行注、`Blocks` 里的 saved 按钮）用模块级 `tr`，它在 `apply` 里被赋值为同一个 `t`。
 
@@ -157,13 +157,13 @@ window.__ModuleLoader__.load({
 
 **`HomeView({ deps, t, snap, store })`**
 
-本地 state：`q`、`busy`、`error`、`settingsOpen`、`delArm`、`deleting`；refs：`delTimer`、`areaRef`。
+本地 state：`q`、`starterIds`、`busy`、`error`、`settingsOpen`、`delArm`、`deleting`；refs：`delTimer`、`areaRef`。`starterIds` 由 `useState(() => pickStarters())` 只在进入首页时抽一次（`pickStarters()` 来自 `src/shared/starters.js`：从 100 道池里不放回抽 3 个下标；首页 2.5 秒轮询重渲染不重抽）。
 
 - 挂载时 `!data` → `deps.refreshHome()`；`q` 变时把 textarea 高度自适应到最多 180px。
 - 数据：`topics = data?.topics ?? []`、`models = data?.models ?? []`、`due = data?.dueCount ?? 0`。
 - `start(text)`：trim 后为空或 busy 直接返回；`deps.call('createTopic', { q: value })` → 清空 `q` → `store.set({ route: { kind: 'topic', topicId: res.topicId, page: '', focusQa: '', ask: value } })` → `deps.refreshHome()`；失败设 `error` 并解除 busy。
 - 删除是两击：`armDelete(id)` 记 `delArm` 并 5 秒后复位；`deleteTopic(id)` 在已 arm 时 `deps.call('deleteTopic', { topicId })` 再 `refreshHome()`。删除按钮 `e.stopPropagation()`，不会触发行点击。
-- 渲染顺序：标题 `t('title')` + 右上角「设置」；`.vl-home-ask` 表单（textarea：`Enter` 且非 Shift、非输入法组合 → `start(q)`；`Shift+Enter` 换行；`aria-label` = placeholder；圆形提交按钮，busy 时显示 `…`，空或 busy 时 disabled）；**只有 `topics.length === 0` 时**显示三个 `home.starter.N` 按钮（点了也走 `start`）；错误行；`due > 0` 时 `.vl-review-banner`（点「开始复习」→ `store.set({ route: { kind: 'review' } })`）；「我的学习」卡片网格；「思维模型」`ModelCard` 网格（点击 → `store.set` 到 `{ kind:'topic', topicId, page: m.thread || '', focusQa: m.qaId }`）；`settingsOpen` 时的 `HomeSettingsDialog`。
+- 渲染顺序：标题 `t('title')` + 右上角「设置」；`.vl-home-ask` 表单（textarea：`Enter` 且非 Shift、非输入法组合 → `start(q)`；`Shift+Enter` 换行；`aria-label` = placeholder；圆形提交按钮，busy 时显示 `…`，空或 busy 时 disabled）；输入框下始终显示 `starterIds` 这 3 个 `home.starter.N` 按钮（无主题 / 有主题都显示；点击只 `setQ(t('home.starter.' + i))` 并 `areaRef.current?.focus()`，不发送；`busy` 时 disabled）；错误行；`due > 0` 时 `.vl-review-banner`（点「开始复习」→ `store.set({ route: { kind: 'review' } })`）；「我的学习」卡片网格；「思维模型」`ModelCard` 网格（点击 → `store.set` 到 `{ kind:'topic', topicId, page: m.thread || '', focusQa: m.qaId }`）；`settingsOpen` 时的 `HomeSettingsDialog`。
 - 主题卡片：标题、副标题（`preparing` → `home.preparing`；`prepError` → `home.prepError · scope`；否则 `last || scope`）、meta（`questionCount` · preparing · `ago(at)`）、删除按钮；卡片 role=button tabIndex=0，`Enter` 打开。
 - `ago(iso, t)`：<60 s → `common.today`；<1 h → `Nm`；<24 h → `Nh`；<48 h → `1d`；否则 `M/D`。
 
@@ -199,7 +199,7 @@ window.__ModuleLoader__.load({
 6. 备注卡片定位：`railRef` 里每个 `[data-note-thread]` 按主栏 `.vl-cm[data-thread]` 的 top 对齐；`position: absolute` 才做；按高度防重叠（间距 10），被选中的卡片往上推；写 `rail.style.minHeight`。
 7. 选中/工具条：`main` 的 `onMouseUp` / `onKeyUp`（Shift）/ `onClick` 驱动（见下）。
 
-**派生值**：`currentQAs = pageQAs(topic, page)`、`currentRetell = retellFor(page)`、`currentAnchor = anchorFor(page)`、`currentHead = currentQAs.find(q => q.anchor || q.retell)`、`isRetell = !!currentRetell`、`railNotes`（当前页所有 `notesOn` + 草稿）、`tocKids/tocItem`、`rootStarters`（`!page && !currentQAs.length && !pending` 时的 `topic.starters`）、`pageTitle`、`placeholder`（复述页用 `topic.placeholderRetell`）、`composerDisabled = !!pending || page === '~r'`、`pendingHere`。
+**派生值**：`currentQAs = pageQAs(topic, page)`、`currentRetell = retellFor(page)`、`currentAnchor = anchorFor(page)`、`currentHead = currentQAs.find(q => q.anchor || q.retell)`、`isRetell = !!currentRetell`、`railNotes`（当前页所有 `notesOn` + 草稿）、`tocKids/tocItem`、`rootStarters`（`!page && !currentQAs.length && !pending` 时的 `topic.starters`；点击只 `setInput(starter)` 并 `composerRef.current?.focus()`，不发送）、`pageTitle`、`placeholder`（复述页用 `topic.placeholderRetell`）、`composerDisabled = !!pending || page === '~r'`、`pendingHere`。
 
 **useCallback 辅助**：`retellFor(thread)`（先 `retellOf(topic, thread)`，再 `retellDraft`）、`anchorFor(thread)`、`parentFor(thread)`、`pathFor(thread)`、`labelFor(thread)`。
 
@@ -255,7 +255,7 @@ opts = { thread?, anchor?, retell?, card?, fromCard? }
 │  ├─ main.vl-main    ← onMouseUp / onKeyUp / onClick
 │  │   └─ .vl-main-box
 │  │       ├─ 页头（复述页：标题 + 看原回答；备注页：引用原文 + 出自「…」 + ColorSelect + 删除）
-│  │       ├─ 空状态（root 且无问答且无 pending）：标题、scope、starter 按钮
+│  │       ├─ 空状态（root 且无问答且无 pending）：标题、scope、starter 按钮（点击只填入输入框）
 │  │       ├─ currentQAs.map(QAArticle)
 │  │       ├─ pendingHere ? pending article（partialBlocks + 状态）
 │  │       └─ .vl-composer（textarea + 停止 / 发送）
@@ -579,7 +579,7 @@ opts = { thread?, anchor?, retell?, card?, fromCard? }
 ### 8.4 i18n
 
 - 命名空间 `vibeLearning`；`t = ctx.locale.bind(NS)`。
-- 新文案必须**同时**加到 `dictionary.js` 的 `zh` 和 `en`（当前各 161 个 key，必须保持集合一致）。
+- 新文案必须**同时**加到 `dictionary.js` 的 `zh` 和 `en`（当前各 258 个 key，必须保持集合一致）。
 - 带参数的 key 用 `{n}`、`{q}`、`{name}`、`{title}` 这类占位符，调用处传第二个参数（`t('home.questionCount', { n })`）。
 - 组件内通过 `t` prop 取；组件外的辅助函数通过模块级 `tr`。
 

@@ -1,4 +1,5 @@
 import { scan, repair, toBlocks, VIEW_KINDS, answerText } from '../shared/parse.js'
+import { pickStarters } from '../shared/starters.js'
 import { REMOTE_METHODS, REMOTE_PACKAGE, REMOTE_NAMESPACE } from '../host/remote.js'
 import { zh, en } from './dictionary.js'
 
@@ -933,6 +934,7 @@ window.__ModuleLoader__.load({
     function HomeView({ deps, t, snap, store }) {
       const data = snap.homeData
       const [q, setQ] = useState('')
+      const [starterIds] = useState(() => pickStarters())
       const [busy, setBusy] = useState(false)
       const [error, setError] = useState('')
       const [settingsOpen, setSettingsOpen] = useState(false)
@@ -1014,9 +1016,15 @@ window.__ModuleLoader__.load({
           }),
           h('button', { type: 'submit', className: 'vl-round-send', disabled: busy || !q.trim(), 'aria-label': t('home.send') }, busy ? '…' : '↑'),
         ),
-        !topics.length ? h('div', { className: 'vl-home-starters' },
-          [0, 1, 2].map((i) => h('button', { key: i, type: 'button', className: 'vl-starter', disabled: busy, onClick: () => start(t('home.starter.' + i)) }, t('home.starter.' + i))),
-        ) : null,
+        h('div', { className: 'vl-home-starters' },
+          starterIds.map((i) => h('button', {
+            key: i,
+            type: 'button',
+            className: 'vl-starter',
+            disabled: busy,
+            onClick: () => { setQ(t('home.starter.' + i)); areaRef.current?.focus() },
+          }, t('home.starter.' + i))),
+        ),
         error ? h('p', { className: 'vl-error', style: { margin: '10px 4px 0' } }, error) : null,
         due > 0 ? h('div', { className: 'vl-review-banner' },
           h('div', { className: 'vl-grow' },
@@ -2263,7 +2271,7 @@ window.__ModuleLoader__.load({
               !page && !currentQAs.length && !pendingHere ? h('div', { className: 'vl-empty' },
                 h('h1', null, topic.title),
                 topic.scope ? h('p', null, topic.scope) : null,
-                rootStarters.length ? h('div', { className: 'vl-starter-list' }, rootStarters.map((starter, i) => h('button', { key: i, type: 'button', className: 'vl-starter', onClick: () => submitQuestion(starter) }, starter))) : null,
+                rootStarters.length ? h('div', { className: 'vl-starter-list' }, rootStarters.map((starter, i) => h('button', { key: i, type: 'button', className: 'vl-starter', onClick: () => { setInput(starter); composerRef.current?.focus() } }, starter))) : null,
               ) : null,
               currentQAs.map((qa) => h(QAArticle, {
                 key: qa.id,

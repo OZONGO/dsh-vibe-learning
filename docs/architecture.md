@@ -42,14 +42,15 @@
 | [src/host/permissions.js](../src/host/permissions.js) | 读取权限边界 | `readAllowed`、`allowedRoots`、`isWritableFile`、`isInside` |
 | [src/host/remote.js](../src/host/remote.js) | typert 远程描述 | `REMOTE_METHODS`、`REMOTE_DESCRIPTORS`、`mountVibeLearningRemote` |
 | [src/shared/parse.js](../src/shared/parse.js) | 回答 JSON 行解析（Host 与 Client 共用） | `scan`、`repair`、`toBlocks`、`parseAnswer`、`parseFirstObject`、`answerText` |
+| [src/shared/starters.js](../src/shared/starters.js) | 首页示例题目池的随机抽取 | `STARTER_COUNT`、`STARTER_PICK`、`pickStarters` |
 | [src/client/index.jsx](../src/client/index.jsx) | 客户端组件、状态与注册（单文件约 2650 行） | `window.__ModuleLoader__.load(...)` 工厂 |
-| [src/client/dictionary.js](../src/client/dictionary.js) | UI 文案字典 | `zh`、`en`（各 161 个 key） |
+| [src/client/dictionary.js](../src/client/dictionary.js) | UI 文案字典 | `zh`、`en`（各 258 个 key；含 100 条 `home.starter.*`） |
 | [prompts/answer-spec.md](../prompts/answer-spec.md) | 回答格式（模型每次都读到的全文） | 由 `prompt.js` 在模块加载时读入 |
 | [prompts/topic-spec.md](../prompts/topic-spec.md) | 开题格式 | 同上 |
 | [scripts/build-client.mjs](../scripts/build-client.mjs) | esbuild 打包客户端 | `--check` 只比较不写 |
 | [lib/client.js](../lib/client.js) | 构建产物（约 3330 行，不压缩） | 别手改，改源码后 `pnpm run build` |
 | [test/core.test.mjs](../test/core.test.mjs) | Host / 纯逻辑单测（7 个） | — |
-| [test/client-bundle.test.mjs](../test/client-bundle.test.mjs) | bundle 模块 id、README 版本徽章、字典 key / 颜色文案校验（3 个） | — |
+| [test/client-bundle.test.mjs](../test/client-bundle.test.mjs) | bundle 模块 id、README 版本徽章、字典 key / 颜色文案、示例题目池校验（5 个） | — |
 
 ## 3. 装载与装配
 
@@ -484,7 +485,9 @@ HomeView.start(q)
 
 客户端在 `topic.preparing === true` 时每 **2 秒** `refreshTopic()`（`getTopic`），所以标题 / 范围 / starters 会自己换掉，不需要刷新页面。
 
-`HomeView.start` 的 `ask` 一路传到 `TopicView` 的 `initialAsk`：只有 `topic.qas` 里没有一条「无 thread、无 retell、无 anchor、`q === initialAsk`」的问答时才发问（防止刷新或重进时重复发）。starter 按钮也走同一个 `start`。
+`HomeView.start` 的 `ask` 一路传到 `TopicView` 的 `initialAsk`：只有 `topic.qas` 里没有一条「无 thread、无 retell、无 anchor、`q === initialAsk`」的问答时才发问（防止刷新或重进时重复发）。
+
+首页的示例题目来自 `home.starter.0–99`（100 道，中英各一套）：`HomeView` 用 `useState(() => pickStarters())` 在每次进入首页时从池里不放回随机抽 3 个下标（`src/shared/starters.js` 的 `pickStarters`；2.5 秒 `home()` 轮询重渲染不重抽）。示例题目始终显示（与有没有主题无关）；点击只把题目文字 `setQ(...)` 填进输入框并聚焦，**不**调用 `start`。主题页 `topic.starters` 的按钮点击也只 `setInput(starter)` + 聚焦 `composerRef`，不 `submitQuestion`。
 
 ### 6.3 `/learn` 命令
 

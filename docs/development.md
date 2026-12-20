@@ -11,7 +11,7 @@
 | --- | --- | --- |
 | Node.js | `>= 24.22.3`（`engines.node`） | 本仓库在 Node 26.0.0 下验证过 |
 | pnpm | 11.x（本仓库有 `pnpm-lock.yaml`） | 只装开发 / 测试依赖 |
-| DSH | `^0.3.0-rc.4`（`engines.dsh`） | 运行时由 DSH 提供 `@deepseek-ai/dsh-home-paths`、`@deepseek-ai/dsh-tools`（peerDependencies） |
+| DSH | `^0.3.0-rc.1`（`engines.dsh`） | 运行时由 DSH 提供 `@deepseek-ai/dsh-home-paths`、`@deepseek-ai/dsh-tools`（peerDependencies） |
 | 平台 | Windows Desktop 版 DSH | 其他平台未验证 |
 | 模型 | DSH 里已配置一个可用模型 | 默认跟随 DSH 当前默认模型；没有时 `runAgent` 抛 `No default DSH model is configured` |
 
@@ -46,7 +46,7 @@ pnpm run check
 | `npm install --prefix .tools` | npm | 安装 esbuild（构建脚本需要；新克隆先建 `.tools/package.json`，见 §1.2） |
 | `pnpm run build` | `node scripts/build-client.mjs` | 把 `src/client/index.jsx` 打成 `lib/client.js` |
 | `pnpm run check` | `node scripts/build-client.mjs --check` | 内存里重新构建并和现有 `lib/client.js` **逐字节比较** |
-| `pnpm test` | `node --test test/*.test.mjs` | 跑 `test/core.test.mjs` + `test/client-bundle.test.mjs`（当前 10 个测试） |
+| `pnpm test` | `node --test test/*.test.mjs` | 跑 `test/core.test.mjs` + `test/client-bundle.test.mjs`（当前 12 个测试） |
 
 ### 2.1 `pnpm run build`
 
@@ -57,10 +57,10 @@ pnpm run check
 
 ### 2.2 `pnpm test`
 
-- Node 内置 test runner，无需装测试框架。当前 **10 个测试全部通过**（`core.test.mjs` 7 个 + `client-bundle.test.mjs` 3 个）。
+- Node 内置 test runner，无需装测试框架。当前 **12 个测试全部通过**（`core.test.mjs` 7 个 + `client-bundle.test.mjs` 5 个）。
 - `test/core.test.mjs` 在文件顶部先把 `process.env.DSH_HOME` 指向 `fs.mkdtempSync(path.join(os.tmpdir(), 'vl-test-'))`，然后才 **动态 import** `store.js` / `service.js`：`VibeStore` 在构造时就调用 `dshPath('data', 'vibe-learning')` 把数据根目录定下来，所以 `DSH_HOME` 要在构造之前设好。最后一个 `cleanup` 测试删除临时目录。
 - `test/client-bundle.test.mjs` 在 `vm` 里执行 `lib/client.js`，断言 `window.__ModuleLoader__.load` 拿到的 `registration.id === package.json name`、`factory` 是函数；并断言 `README.md`、`README.en.md` 的版本徽章包含 `badge/version-<pkg.version>-`；还断言中英字典 key 集合一致、9 个 `topic.color.*` 在中文里是中文色名。
-- README 里写的「7 个单测」是加入 bundle 测试之前的数字；以 `pnpm test` 的输出为准（当前 10 个）。
+- README 里写的「7 个单测」是加入 bundle 测试之前的数字；以 `pnpm test` 的输出为准（当前 12 个）。
 
 ## 3. 本地开发与调试
 
@@ -117,6 +117,7 @@ pnpm run check
 | 隐藏子 agent / 工具 | [src/host/agents.js](../src/host/agents.js) | 只注册 4 个工具并 `tools.restrict({ allow: [] })`；不要给继承的编码工具开口子 |
 | 远程方法名 / descriptor | [src/host/remote.js](../src/host/remote.js) | `REMOTE_METHODS` 是 Host 与 Client 的单一来源；改完 `pnpm run build` |
 | 客户端组件 / 交互 | [src/client/index.jsx](../src/client/index.jsx) | 单文件；props 与内部约定见 [组件相关](./component-api.md) |
+| 首页示例题目（100 道池、随机 3 道） | [src/shared/starters.js](../src/shared/starters.js)、[src/client/dictionary.js](../src/client/dictionary.js) | 池是 `home.starter.0–99`（zh / en 各 100 条）；`pickStarters()` 不放回抽 3；改数量同步 `STARTER_COUNT` |
 | UI 文案 | [src/client/dictionary.js](../src/client/dictionary.js) | `zh` / `en` 同时加，key 集合必须一致 |
 | 样式 / 主题 | `src/client/index.jsx` 的 `CSS` 模板字符串 | 颜色用 `--vl-*` / DSH token；保持 `--accent` 等 SVG 别名 |
 | 插件元数据 / 图标 | [package.json](../package.json)、[icon.svg](../icon.svg)、[locale/](../locale) | 版本改完同步两个 README 的徽章 |
@@ -140,6 +141,7 @@ pnpm run check
 | cleanup | 删临时 `DSH_HOME` |
 | client bundle registers… | `lib/client.js` 调 `window.__ModuleLoader__.load`，`id === pkg.name`，`factory` 是函数 |
 | README version badges… | 两个 README 的版本徽章与 `package.json` 的 `version` 一致 |
+| home starter pool… | `home.starter.0–99` 在 zh / en 各有 100 条且互不重复；`pickStarters()` 抽 3 个互不相同的池内下标 |
 
 ### 5.2 没被自动测试覆盖的
 
@@ -174,10 +176,12 @@ pnpm run check
 
 ### 6.2 首页与新建主题
 
-- [ ] 一个主题都没有时，输入框下显示 3 个 starter；有主题后 starter 不再出现
+- [ ] 首页输入框下始终显示 3 个示例题目（零主题、已有主题都显示）；每次进入 / 刷新首页随机换一组 3 道，停留时（含 2.5 秒轮询）不换，3 道互不重复
+- [ ] 点一个首页示例题目：只把题目文字填进「想学什么？」输入框并聚焦，不发送、不建主题；按 Enter 或点发送才发问
 - [ ] 在「想学什么？」写一句话回车 → 立刻跳到主题页并显示这句问题（「在想…」），不是空白页
 - [ ] 回答结束后 `topic.qas[0].q` 等于这句话，`blocks` 非空
 - [ ] 后台 `prepare` 完成后标题换成模型起的名字，`scope` / `sources` / `starters` 出现（不刷新页面）；`topic.preparing` 变为 false
+- [ ] 主题页根页空状态（尚无问答）的 starter 点击只把文字填入该页输入框，不发送
 - [ ] 准备失败时主题卡片显示「准备失败」，主题页有 `prepError` 横幅
 - [ ] 主题卡片显示「N 个问题」、相对时间；点卡片进入主题，`Enter` 也能进
 - [ ] 「删除」要两击（5 秒内）；确认后主题从首页消失、`topics/` 里没了、`_deleted/<时间>-<id>/` 出现
@@ -292,13 +296,13 @@ pnpm run check
 | `remote.js` / 新增远程方法 | 6.1 装载 + 用到它的那一节 |
 | 任何提交 | `pnpm run check`、`pnpm test`、6.1 前两条 |
 
-**每次提交前的最小集合**：`pnpm run build` → `pnpm run check` → `pnpm test`（10/10）→ 装进 DSH 后走一遍 6.1 和改动对应的那一节。
+**每次提交前的最小集合**：`pnpm run build` → `pnpm run check` → `pnpm test`（12/12）→ 装进 DSH 后走一遍 6.1 和改动对应的那一节。
 
 **回归记录模板**（可写进 PR 描述）：
 
 ```text
 日期 / 版本 / DSH 版本 / profile / 模型：
-自动：pnpm run check ✓  pnpm test 10/10 ✓
+自动：pnpm run check ✓  pnpm test 12/12 ✓
 手工：6.1 ✓  6.2 ✓  …（未跑的分区写原因）
 备注：
 ```
@@ -309,7 +313,7 @@ pnpm run check
 
 1. `pnpm run build`（改了客户端才需要）。
 2. `pnpm run check`。
-3. `pnpm test`（10/10）。
+3. `pnpm test`（12/12）。
 4. 按 § 6 走对应回归。
 5. 检查 `git status`：不要提交 `.tmp/`、`test/.tmp/`、`.tools/`、`node_modules/`、`vibe-learning/`（都已 gitignore）；不要把用户真实数据或个人信息带进提交。
 6. 提交说明写清改了什么；设计决定写进文档。
@@ -337,7 +341,7 @@ pnpm run check
 - **提示词是行为的一部分**：回答质量 / 画图质量的调整优先改 `prompts/answer-spec.md`，不要先改代码。
 - **新增文案必须中英同步**（`dictionary.js` 两个字典 key 集合一致）。
 - **文档跟着代码走**：`docs/` 四篇与 `docs/screenshots/` 是仓库的一部分（也会进 npm 包），改了行为就改文档。
-- 依赖版本：`@deepseek-ai/dsh-home-paths`、`@deepseek-ai/dsh-tools` 的 `devDependencies` 钉在 `0.3.0-rc.4`，`peerDependencies` 用 `^0.3.0-rc.4`；升级 DSH 时两边一起看。
+- 依赖版本：`@deepseek-ai/dsh-home-paths`、`@deepseek-ai/dsh-tools` 的 `devDependencies` 钉在 `0.3.0-rc.4`，`peerDependencies` 用 `^0.3.0-rc.1`；升级 DSH 时两边一起看。
 
 ## 9. 常见问题与坑
 

@@ -41,3 +41,32 @@ test('dictionaries keep matching keys and localize every color label', async () 
     assert.match(zh[id], /[\u4e00-\u9fff]/, `${id} should be Chinese in zh`)
   }
 })
+
+test('home starter pool has 100 distinct questions in both languages', async () => {
+  const { zh, en } = await import('../src/client/dictionary.js')
+  const keys = Object.keys(zh).filter((key) => /^home\.starter\.\d+$/.test(key))
+  assert.equal(keys.length, 100)
+  for (let i = 0; i < 100; i++) {
+    assert.ok(`home.starter.${i}` in zh, `zh dictionary should contain home.starter.${i}`)
+    assert.ok(`home.starter.${i}` in en, `en dictionary should contain home.starter.${i}`)
+  }
+  assert.equal(new Set(keys.map((key) => zh[key])).size, 100)
+  assert.equal(new Set(keys.map((key) => en[key])).size, 100)
+  for (const key of keys) {
+    assert.ok(zh[key].trim(), `${key} should not be empty in zh`)
+    assert.ok(en[key].trim(), `${key} should not be empty in en`)
+  }
+})
+
+test('pickStarters draws three distinct indexes from the whole pool', async () => {
+  const { STARTER_COUNT, STARTER_PICK, pickStarters } = await import('../src/shared/starters.js')
+  assert.equal(STARTER_COUNT, 100)
+  assert.equal(STARTER_PICK, 3)
+  for (let n = 0; n < 300; n++) {
+    const picked = pickStarters()
+    assert.equal(picked.length, 3)
+    assert.equal(new Set(picked).size, 3)
+    for (const i of picked) assert.ok(Number.isInteger(i) && i >= 0 && i < STARTER_COUNT)
+  }
+  assert.deepEqual(pickStarters(5, 3, () => 0), [0, 1, 2])
+})
