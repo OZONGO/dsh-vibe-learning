@@ -18,7 +18,7 @@
 | 当前版本 | `0.2.0` |
 | 许可 | MIT（见 [LICENSE](../LICENSE)） |
 | 来源 | 移植自 [Tasihi89/vibe-learning](https://github.com/Tasihi89/vibe-learning)（MIT），原版权归 Tasihi89 所有 |
-| 运行环境 | DeepSeek Harness `^0.3.0-rc.1`，Node.js `>=24.22.3` |
+| 运行环境 | DeepSeek Harness `^0.3.0-rc.1` |
 | 已验证平台 | Windows Desktop 版 DSH（其他平台未验证） |
 | 界面语言 | 中文 / English |
 | 独立服务 | 不需要。Host 代码跑在 DSH 进程里，页面是 DSH Web 客户端里的一个 slot |
@@ -199,7 +199,7 @@ dsh plugin --profile web update @ozongo/dsh-vibe-learning
 
 ### 环境要求
 
-- DeepSeek Harness `^0.3.0-rc.1`（`engines.dsh`），Node.js `>=24.22.3`
+- DeepSeek Harness `^0.3.0-rc.1`（`engines.dsh`）
 - 目前只在 **Windows Desktop** 的 DSH 上验证过
 - 需要一个在 DSH 里已经配置好、可用的模型（默认跟随 DSH 的当前默认模型）
 

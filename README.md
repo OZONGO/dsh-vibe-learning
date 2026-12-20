@@ -70,7 +70,7 @@ dsh plugin --profile web update @ozongo/dsh-vibe-learning
 
 ### 环境要求
 
-- DeepSeek Harness `^0.3.0-rc.1`（`engines.dsh`），Node.js `>=24.22.3`
+- DeepSeek Harness `^0.3.0-rc.1`（`engines.dsh`）
 - 目前只在 **Windows Desktop** 的 DSH 上验证过
 - 需要一个在 DSH 里已经配置好、可用的模型（默认跟随 DSH 的当前默认模型）
 

@@ -40,8 +40,7 @@
     }
   },
   "engines": {
-    "dsh": "^0.3.0-rc.1",
-    "node": ">=24.22.3"
+    "dsh": "^0.3.0-rc.1"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-home-paths": "^0.3.0-rc.1",

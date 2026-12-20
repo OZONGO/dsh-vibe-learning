@@ -9,11 +9,13 @@
 
 | 项 | 要求 | 说明 |
 | --- | --- | --- |
-| Node.js | `>= 24.22.3`（`engines.node`） | 本仓库在 Node 26.0.0 下验证过 |
 | pnpm | 11.x（本仓库有 `pnpm-lock.yaml`） | 只装开发 / 测试依赖 |
 | DSH | `^0.3.0-rc.1`（`engines.dsh`） | 运行时由 DSH 提供 `@deepseek-ai/dsh-home-paths`、`@deepseek-ai/dsh-tools`（peerDependencies） |
 | 平台 | Windows Desktop 版 DSH | 其他平台未验证 |
 | 模型 | DSH 里已配置一个可用模型 | 默认跟随 DSH 当前默认模型；没有时 `runAgent` 抛 `No default DSH model is configured` |
+
+> 插件只声明 DSH 版本要求（`engines.dsh`）；运行时 Node.js 由 DSH 自带。
+> 下面的构建 / 测试命令仍由本机 `node` 执行（开发工具前置，不是插件运行要求）；此前测试记录为 Node 26.0.0，该版本低于 DSH 对 26.x 的 26.13.1 下限，不代表 DSH 支持。
 
 ### 1.2 首次准备
 

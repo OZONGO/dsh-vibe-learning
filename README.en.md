@@ -70,7 +70,7 @@ Replace `web` with the target profile name.
 
 ### Requirements
 
-- DeepSeek Harness `^0.3.0-rc.1` (`engines.dsh`), Node.js `>=24.22.3`
+- DeepSeek Harness `^0.3.0-rc.1` (`engines.dsh`)
 - So far verified only on **Windows Desktop** builds of DSH
 - A working model already configured in DSH (by default it follows DSH's current default model)
 
