@@ -24,10 +24,13 @@ test('client bundle registers under the package name DSH uses as its module id',
   assert.equal(typeof registration.factory, 'function')
 })
 
-test('README version badges match the package version', () => {
+test('READMEs use the dynamic npm version badge', () => {
   for (const name of ['README.md', 'README.en.md']) {
     const text = fs.readFileSync(path.join(root, name), 'utf8')
-    assert.ok(text.includes(`badge/version-${pkg.version}-`), `${name} should show version ${pkg.version}`)
+    assert.ok(
+      text.includes(`https://img.shields.io/npm/v/${pkg.name}.svg`),
+      `${name} should use the dynamic npm version badge for ${pkg.name}`
+    )
   }
 })
 

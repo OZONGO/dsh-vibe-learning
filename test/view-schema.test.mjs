@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { VIEW_KINDS, VIEW_SCHEMA, viewIssue } from '../src/shared/view-schema.js'
-import { inspectAnswer, toBlocks } from '../src/shared/parse.js'
+import { inspectAnswer, parseAnswer, toBlocks } from '../src/shared/parse.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const answerSpec = fs.readFileSync(path.join(root, 'prompts', 'answer-spec.md'), 'utf8')
@@ -20,6 +20,16 @@ test('answer-spec documents every view kind and keeps a parseable example for ea
   }
   for (const kind of VIEW_KINDS) assert.ok(passed.has(kind), `answer-spec should have a usable ${kind} example`)
   assert.equal(VIEW_SCHEMA.length, VIEW_KINDS.size)
+})
+
+test('VIEW_SCHEMA field descriptions match the architecture table', () => {
+  const architecture = fs.readFileSync(path.join(root, 'docs', 'architecture.md'), 'utf8')
+  for (const entry of VIEW_SCHEMA) {
+    const line = architecture.split('\n').find((row) => row.startsWith('| `' + entry.kind + '` |'))
+    assert.ok(line, `architecture table should have a row for ${entry.kind}`)
+    const cells = line.split('|').map((cell) => cell.trim().replaceAll('`', '').replaceAll('*', ''))
+    assert.equal(cells[2], entry.fields, `${entry.kind} fields should match VIEW_SCHEMA.fields`)
+  }
 })
 
 test('viewIssue reports why a view block is rejected instead of silently dropping it', () => {
@@ -52,4 +62,42 @@ test('inspectAnswer counts blocks, dropped objects and prompt-rule violations', 
 
   const big = inspectAnswer('{"t":"view","kind":"draw","svg":"<svg>' + 'x'.repeat(13000) + '</svg>"}')
   assert.equal(big.svgOver12k, 1)
+})
+
+test('inspectAnswer agrees with parseAnswer on the raw-text fallback', () => {
+  const text = '直接回答：这是一个纯文本回答。'
+  const parsed = parseAnswer(text)
+  const info = inspectAnswer(text)
+  assert.equal(parsed.blocks.length, 1)
+  assert.equal(info.blocks, parsed.blocks.length)
+  assert.equal(info.rawFallback, true)
+  assert.equal(info.dropped.length, 0)
+})
+
+test('inspectAnswer ignores stray JSON objects and still matches parseAnswer', () => {
+  const text = [
+    '{"t":"text","md":"JSON 里花括号要成对。"}',
+    '例如 {"name":"Alice","age":30} 就是一个 JSON 对象。',
+    '{"t":"view","kind":"draw","svg":"<svg viewBox=\\"0 0 10 10\\"></svg>"}',
+  ].join('\n')
+  const parsed = parseAnswer(text)
+  const info = inspectAnswer(text)
+  assert.equal(parsed.blocks.length, 2)
+  assert.equal(info.blocks, parsed.blocks.length)
+  assert.equal(info.dropped.length, 0)
+  assert.equal(info.ignored, 1)
+  assert.equal(info.views, 1)
+})
+
+test('inspectAnswer flags SVG and text contract problems', () => {
+  const bad = inspectAnswer('{"t":"view","kind":"draw","svg":"<svg width=\\"100\\"><text>A & B</text></svg>"}')
+  assert.equal(bad.svgMissingViewBox, 1)
+  assert.equal(bad.svgWidthHeight, 1)
+  assert.equal(bad.svgBadXml, 1)
+
+  const banned = inspectAnswer('{"t":"view","kind":"draw","svg":"<svg viewBox=\\"0 0 10 10\\"><script>x</script></svg>"}')
+  assert.equal(banned.svgBannedTags, 1)
+
+  const text = inspectAnswer('{"t":"text","md":"一。二。三。四。五。"}')
+  assert.equal(text.textSentences, 5)
 })

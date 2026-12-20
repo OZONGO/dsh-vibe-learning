@@ -46,7 +46,7 @@ pnpm run check
 | `npm install --prefix .tools` | npm | 安装 esbuild（构建脚本需要；新克隆先建 `.tools/package.json`，见 §1.2） |
 | `pnpm run build` | `node scripts/build-client.mjs` | 把 `src/client/index.jsx` 打成 `lib/client.js` |
 | `pnpm run check` | `node scripts/build-client.mjs --check` | 内存里重新构建并和现有 `lib/client.js` **逐字节比较** |
-| `pnpm test` | `node --test test/*.test.mjs` | 跑 `test/core.test.mjs` + `test/client-bundle.test.mjs` + `test/view-schema.test.mjs`（当前 16 个测试） |
+| `pnpm test` | `node --test test/*.test.mjs` | 跑 `test/core.test.mjs` + `test/client-bundle.test.mjs` + `test/view-schema.test.mjs`（当前 20 个测试） |
 | `pnpm run bench -- ...` | `node scripts/bench-answers.mjs` | 答案质量 bench（dev only，要模型或 `--answers`；见 §2.3） |
 
 ### 2.1 `pnpm run build`
@@ -58,10 +58,10 @@ pnpm run check
 
 ### 2.2 `pnpm test`
 
-- Node 内置 test runner，无需装测试框架。当前 **16 个测试全部通过**（`core.test.mjs` 8 个 + `client-bundle.test.mjs` 5 个 + `view-schema.test.mjs` 3 个）。
+- Node 内置 test runner，无需装测试框架。当前 **20 个测试全部通过**（`core.test.mjs` 8 个 + `client-bundle.test.mjs` 5 个 + `view-schema.test.mjs` 7 个）。
 - `test/core.test.mjs` 在文件顶部先把 `process.env.DSH_HOME` 指向 `fs.mkdtempSync(path.join(os.tmpdir(), 'vl-test-'))`，然后才 **动态 import** `store.js` / `service.js`：`VibeStore` 在构造时就调用 `dshPath('data', 'vibe-learning')` 把数据根目录定下来，所以 `DSH_HOME` 要在构造之前设好。最后一个 `cleanup` 测试删除临时目录。
-- `test/client-bundle.test.mjs` 在 `vm` 里执行 `lib/client.js`，断言 `window.__ModuleLoader__.load` 拿到的 `registration.id === package.json name`、`factory` 是函数；并断言 `README.md`、`README.en.md` 的版本徽章包含 `badge/version-<pkg.version>-`；还断言中英字典 key 集合一致、9 个 `topic.color.*` 在中文里是中文色名。
-- README 的开发段也写了测试数（当前 16 个）；以 `pnpm test` 的输出为准。
+- `test/client-bundle.test.mjs` 在 `vm` 里执行 `lib/client.js`，断言 `window.__ModuleLoader__.load` 拿到的 `registration.id === package.json name`、`factory` 是函数；并断言 `README.md`、`README.en.md` 都带 `img.shields.io/npm/v/<包名>` 动态版本徽章（不再校验静态版本号）；还断言中英字典 key 集合一致、9 个 `topic.color.*` 在中文里是中文色名。
+- README 的开发段也写了测试数（当前 20 个）；以 `pnpm test` 的输出为准。
 
 ### 2.3 答案质量 bench（`scripts/bench-answers.mjs`）
 
@@ -75,7 +75,8 @@ pnpm run bench -- --answers <dir>      # 不联网，只复查保存过的 <id>.
 - 只读不写 key：`--key-env` 指定读哪个环境变量（默认 `BENCH_API_KEY`）；`--base-url` 是 OpenAI-compatible 端点（自动补 `/chat/completions`）。
 - 其它选项：`--only id,id`、`--out <dir>`、`--concurrency`、`--max-tokens`、`--temperature`、`--timeout`。
 - 输出默认 `bench-out/<model>-<stamp>/`（已 gitignore）：`answers/<id>.txt`、`answers/<id>.json`、`report.json`、`report.md`。
-- 汇总：`parseClean`（有可用块、没有 dropped）、`withView`、`kindMatched`（是否有 `expect` 指定的 kind）、`specClean`（没有 issues）、`avgChars`。`issues` 来自 `inspectAnswer`：`dropped` 的原因、`steps` 页数不在 3–7、`svg >12KB`、没有 view。
+- 汇总：`parseClean`（有可用块、没有 dropped）、`withView`、`kindMatched`（是否有 `expect` 指定的 kind）、`specClean`（没有 issues）、`avgChars`。`issues` 来自 `inspectAnswer`：`dropped` 的原因、`steps` 页数不在 3–7、`svg >12KB`、`svgBadXml` / `svgMissingViewBox` / `svgWidthHeight` / `svgBannedTags`、`textSentences >4`、`viewsOver2`、`minDraw`。内容是否正确、讲得好不好、view kind 是否恰当这些**判不了**，要人评或另做 LLM judge（见 §5.2）。
+- 它只量**可判定的合同（格式/结构）**：不评内容正确性、教学质量或 view kind 是否合适（要人评 / 另做 LLM judge），也没有截图，测不了字号和「压字」。
 - 用法：**改 `answer-spec.md` 前后跑同一份题比数字**（先记基线 → 改 → 再跑；`--answers` 可复查之前的答案）。
 - `bench/prompts.json` 每条：`id` / `expect`（`draw|steps|compare|instance|formula`）/ `question` / `topic{title,scope}`；可选 `card:true`、`mode:'retell'` + `sourceQa`。`expect` 只是提示，不当硬错。
 
@@ -95,7 +96,7 @@ pnpm run bench -- --answers <dir>      # 不联网，只复查保存过的 <id>.
 | `src/client/**`、`src/shared/**`、`src/host/remote.js`（被客户端 import） | `pnpm run build` → 刷新 DSH 页面 |
 | `src/host/**` | 让 DSH 重新加载插件（重装本地插件 / 重启 DSH；以你所用 DSH 的插件重载方式为准） |
 | `prompts/answer-spec.md`、`prompts/topic-spec.md` | **重载 Host**：`prompt.js` 在模块加载时 `fs.readFileSync` 读入，运行中不会自己更新 |
-| `package.json`（版本 / exports / dsh 字段） | 重装插件；改版本时同步 README 徽章（有测试） |
+| `package.json`（版本 / exports / dsh 字段） | 重装插件；版本徽章动态读 npm，改版本无需动 README（测试会检查徽章仍在） |
 | `cordis.patch.yml` | 重装插件 |
 | `locale/*.json` | 重装插件（插件元数据） |
 | `docs/**` | 无需构建 |
@@ -137,7 +138,7 @@ pnpm run bench -- --answers <dir>      # 不联网，只复查保存过的 <id>.
 | 首页示例题目（100 道池、随机 3 道） | [src/shared/starters.js](../src/shared/starters.js)、[src/client/dictionary.js](../src/client/dictionary.js) | 池是 `home.starter.0–99`（zh / en 各 100 条）；`pickStarters()` 不放回抽 3；改数量同步 `STARTER_COUNT` |
 | UI 文案 | [src/client/dictionary.js](../src/client/dictionary.js) | `zh` / `en` 同时加，key 集合必须一致 |
 | 样式 / 主题 | `src/client/index.jsx` 的 `CSS` 模板字符串 | 颜色用 `--vl-*` / DSH token；保持 `--accent` 等 SVG 别名 |
-| 插件元数据 / 图标 | [package.json](../package.json)、[icon.svg](../icon.svg)、[locale/](../locale) | 版本改完同步两个 README 的徽章 |
+| 插件元数据 / 图标 | [package.json](../package.json)、[icon.svg](../icon.svg)、[locale/](../locale) | 版本徽章动态读 npm，无需手动同步 |
 | 构建脚本 | [scripts/build-client.mjs](../scripts/build-client.mjs) | esbuild 来自 `.tools/node_modules` |
 | 答案质量 bench | [scripts/bench-answers.mjs](../scripts/bench-answers.mjs)、[bench/prompts.json](../bench/prompts.json) | dev only、不进 `pnpm test`；改 answer-spec 前后跑同一份题比数字（§2.3） |
 | 文档 | `docs/*.md` | 本目录四篇 + `screenshots/` |
@@ -159,11 +160,14 @@ pnpm run bench -- --answers <dir>      # 不联网，只复查保存过的 <id>.
 | home default settings apply… | `setSettings` 写入的默认模型 / 权限被下一个新主题继承；重置后新主题回 `null` / `project` |
 | cleanup | 删临时 `DSH_HOME` |
 | client bundle registers… | `lib/client.js` 调 `window.__ModuleLoader__.load`，`id === pkg.name`，`factory` 是函数 |
-| README version badges… | 两个 README 的版本徽章与 `package.json` 的 `version` 一致 |
+| READMEs use the dynamic npm version badge… | 两个 README 都带 `img.shields.io/npm/v/<包名>` 动态徽章（不再校验静态版本号） |
 | home starter pool… | `home.starter.0–99` 在 zh / en 各有 100 条且互不重复；`pickStarters()` 抽 3 个互不相同的池内下标 |
 | answer-spec documents every view kind… | answer-spec 里出现的 `"kind"` 集合 === `VIEW_KINDS`，且每种 kind 至少有一个 JSON 示例能过 `toBlocks` |
+| VIEW_SCHEMA field descriptions… | `VIEW_SCHEMA.fields` 与 docs/architecture.md 的「必需 / 可选字段」表一致 |
 | viewIssue reports… | `viewIssue` 对坏 view 返回可读原因（不是布尔） |
 | inspectAnswer counts… | `inspectAnswer` 数出 blocks / dropped / byKind / `stepsOutOfRange` / `svgOver12k` |
+| inspectAnswer agrees with parseAnswer… | 纯文本 raw 兜底：`parseAnswer` 有 1 个 text block，`inspectAnswer` 的 `blocks` 也 =1、`rawFallback:true`；散落的 JSON 对象计入 `ignored` 而不是 `dropped` |
+| inspectAnswer flags SVG and text contract problems… | 缺 viewBox / 有 width、height / 坏 XML / 禁用标签 / 句子 >4 都能数出来 |
 
 ### 5.2 没被自动测试覆盖的
 
@@ -318,13 +322,13 @@ pnpm run bench -- --answers <dir>      # 不联网，只复查保存过的 <id>.
 | `remote.js` / 新增远程方法 | 6.1 装载 + 用到它的那一节 |
 | 任何提交 | `pnpm run check`、`pnpm test`、6.1 前两条 |
 
-**每次提交前的最小集合**：`pnpm run build` → `pnpm run check` → `pnpm test`（16/16）→ 装进 DSH 后走一遍 6.1 和改动对应的那一节。
+**每次提交前的最小集合**：`pnpm run build` → `pnpm run check` → `pnpm test`（20/20）→ 装进 DSH 后走一遍 6.1 和改动对应的那一节。
 
 **回归记录模板**（可写进 PR 描述）：
 
 ```text
 日期 / 版本 / DSH 版本 / profile / 模型：
-自动：pnpm run check ✓  pnpm test 16/16 ✓
+自动：pnpm run check ✓  pnpm test 20/20 ✓
 手工：6.1 ✓  6.2 ✓  …（未跑的分区写原因）
 备注：
 ```
@@ -335,18 +339,19 @@ pnpm run bench -- --answers <dir>      # 不联网，只复查保存过的 <id>.
 
 1. `pnpm run build`（改了客户端才需要）。
 2. `pnpm run check`。
-3. `pnpm test`（16/16）。
+3. `pnpm test`（20/20）。
 4. 按 § 6 走对应回归。
 5. 检查 `git status`：不要提交 `.tmp/`、`test/.tmp/`、`.tools/`、`node_modules/`、`references/`（都已 gitignore）；不要把用户真实数据或个人信息带进提交。
 6. 提交说明写清改了什么；设计决定写进文档。
 
 ### 7.2 版本号与 README 徽章
 
-发布新版本时三处一起改：
+版本徽章用 `img.shields.io/npm/v/<包名>` 动态读取 npm 的最新发布版本，不需要随版本手动改 README。两个 README 都要保留这条徽章（`test/client-bundle.test.mjs` 会断言）。
 
-1. [package.json](../package.json) 的 `version`；
-2. [README.md](../README.md) 与 [README.en.md](../README.en.md) 里的 `badge/version-<版本>-blue.svg` 链接文字（有测试断言）；
-3. `pnpm run build` + `pnpm run check` + `pnpm test`。
+发布新版本时：
+
+1. 改 [package.json](../package.json) 的 `version`；
+2. `pnpm run build` + `pnpm run check` + `pnpm test`（会自动校验徽章仍在）。
 
 `package.json` 的 `files` 会把 `src`、`lib`、`prompts`、`locale`、`docs`、`cordis.patch.yml`、`icon.svg`、两个 README 和 `LICENSE` 打进 npm 包；`docs/screenshots` 在 `docs` 下也会带上。`submission/OZONGO__dsh-vibe-learning.yml` 是 dsh-market 的提交描述（英文 / 中文简介、category: tools、仓库 URL）。
 
@@ -386,6 +391,6 @@ pnpm run bench -- --answers <dir>      # 不联网，只复查保存过的 <id>.
 | 输入文字后发送按钮只剩一块纯色、箭头看不见，或主按钮白底白字 | 表单重置必须用低优先级的 `.vl-root :where(button, textarea, input, select) { color: inherit }`，不要用 `.vl-root button`；主按钮前景是 `--vl-bg`、底色是 `--vl-accent`（`.vl-root .vl-btn.primary` / `.vl-root .vl-round-send`） |
 | 下滑后点「资料 / 设置」看不到面板 | 面板必须放在 `.vl-topic-header`（sticky）里、紧跟 `.vl-topic-topbar`，不要放回 `.vl-topic-grid` 前面的普通文档流 |
 | 改 `package.json` 的包名后客户端加载不了 | `lib/client.js` 的 `id` 必须等于包名；`cordis.patch.yml` 的 `name` 也要改；改完 build + 重装 |
-| `pnpm test` 的 README 徽章测试失败 | 改了 `package.json` 的 `version`，忘了同步 `README.md` / `README.en.md` 的版本徽章 |
+| `pnpm test` 的 README 徽章测试失败 | 两个 README 丢了 `img.shields.io/npm/v/<包名>` 动态版本徽章（被删或改回静态徽章） |
 | 在 `desktop` profile 上 `dsh plugin add` 被拒 | 桌面 profile 由 Electron 管理；用桌面插件页或 dsh-market |
 | 主题没出现在首页 | 看 `topics/` 是否有目录、`topic.json` 是否能 `JSON.parse`、id 是否符合 `^[a-zA-Z0-9_-]{1,80}$` |

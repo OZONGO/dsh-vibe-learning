@@ -11,7 +11,6 @@ English | [中文](README.md)
 This project is a port of [Tasihi89/vibe-learning](https://github.com/Tasihi89/vibe-learning) (MIT License), adapted for DeepSeek Harness. The original copyright belongs to Tasihi89; see [LICENSE](LICENSE).
 
 [![npm version](https://img.shields.io/npm/v/@ozongo/dsh-vibe-learning.svg)](https://www.npmjs.com/package/@ozongo/dsh-vibe-learning)
-[![version](https://img.shields.io/badge/version-0.2.0-blue.svg)](https://www.npmjs.com/package/@ozongo/dsh-vibe-learning)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 `DSH ^0.3.0-rc.1` · `中文 / English` · `no separate service required`
@@ -138,7 +137,7 @@ test/core.test.mjs         node:test unit tests for pure logic
 ```bash
 pnpm install       # installs dev/test copies of the DSH packages (DSH supplies them at runtime)
 pnpm run build     # esbuild -> lib/client.js
-pnpm test          # node --test (16 unit tests)
+pnpm test          # node --test (20 unit tests)
 pnpm run check     # verify lib/client.js is up to date
 pnpm run bench -- --answers <dir>   # answer-quality bench (offline recheck; or --model --base-url to call a model)
 ```

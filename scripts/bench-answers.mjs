@@ -64,8 +64,8 @@ export function buildPromptFor(p) {
   })
 }
 
-/** Deterministic checks on one answer. `expected` is a hint from prompts.json, not a hard requirement. */
-export function gradeAnswer(text, expected = '') {
+/** Deterministic contract checks on one answer. `expected` is a hint from prompts.json, not a hard requirement. */
+export function gradeAnswer(text, expected = '', opts = {}) {
   const info = inspectAnswer(text)
   const issues = []
   if (!info.blocks) issues.push('no usable blocks')
@@ -73,6 +73,13 @@ export function gradeAnswer(text, expected = '') {
   if (info.dropped.length) issues.push(`dropped ${info.dropped.length} object(s): ${info.dropped[0].reason}`)
   if (info.stepsOutOfRange) issues.push('steps page count out of 3-7')
   if (info.svgOver12k) issues.push('svg over 12KB')
+  if (info.svgBadXml) issues.push(`${info.svgBadXml} svg not well-formed`)
+  if (info.svgMissingViewBox) issues.push(`${info.svgMissingViewBox} svg missing viewBox`)
+  if (info.svgWidthHeight) issues.push(`${info.svgWidthHeight} svg sets width/height`)
+  if (info.svgBannedTags) issues.push(`${info.svgBannedTags} svg has a forbidden tag`)
+  if (info.textSentences > 4) issues.push(`text has ${info.textSentences} sentences (>4)`)
+  if (info.viewsOver2) issues.push('more than 2 view blocks')
+  if (opts.minDraw && (info.byKind.draw || 0) < opts.minDraw) issues.push(`needs at least ${opts.minDraw} draw blocks`)
   return { info, issues, kindMatch: !expected || (info.byKind[expected] || 0) > 0 }
 }
 
@@ -208,7 +215,7 @@ async function main() {
         fs.writeFileSync(path.join(out, 'answers', `${p.id}.json`), JSON.stringify(reply, null, 2))
       }
       fs.writeFileSync(path.join(out, 'answers', `${p.id}.txt`), text)
-      entry.grade = gradeAnswer(text, entry.expect)
+      entry.grade = gradeAnswer(text, entry.expect, { minDraw: p.minDraw || 0 })
     } catch (err) {
       entry.error = err instanceof Error ? err.message : String(err)
     }

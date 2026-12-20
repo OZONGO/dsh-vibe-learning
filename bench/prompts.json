@@ -69,6 +69,7 @@
   {
     "id": "retell-opportunity-cost",
     "expect": "draw",
+    "minDraw": 2,
     "mode": "retell",
     "question": "我用自己的话说一遍：机会成本就是选了 A 就不能选 B，所以 A 的成本就是 B。",
     "sourceQa": {

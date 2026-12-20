@@ -243,7 +243,7 @@ dsh plugin --profile web update @ozongo/dsh-vibe-learning
 | [scripts/bench-answers.mjs](../scripts/bench-answers.mjs)、[bench/prompts.json](../bench/prompts.json) | 答案质量 bench（dev only，不进 npm 包）：固定题 → 真 `buildAskPrompt` → 机械检查 → `report.md` |
 | [test/core.test.mjs](../test/core.test.mjs) | 8 个 Host / 纯逻辑单测 |
 | [test/client-bundle.test.mjs](../test/client-bundle.test.mjs) | 5 个 bundle、README 徽章、字典与示例题目池校验 |
-| [test/view-schema.test.mjs](../test/view-schema.test.mjs) | 3 个 view schema 与 answer-spec 同步、`inspectAnswer` 诊断校验 |
+| [test/view-schema.test.mjs](../test/view-schema.test.mjs) | 7 个 view schema 与 answer-spec 同步、`inspectAnswer` 诊断校验 |
 | `docs/` | 这四篇文档 + `screenshots/` 截图 |
 | [submission/](../submission/) | dsh-market 提交描述（`OZONGO__dsh-vibe-learning.yml`） |
 | [references/vibe-learning/](../references/vibe-learning/) | 上游原始实现，只作参考（已 gitignore，不参与构建） |

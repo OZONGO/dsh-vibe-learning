@@ -11,7 +11,6 @@
 本项目移植自 [Tasihi89/vibe-learning](https://github.com/Tasihi89/vibe-learning)（MIT License），在其基础上适配 DeepSeek Harness。原始版权归 Tasihi89 所有，详见 [LICENSE](LICENSE)。
 
 [![npm version](https://img.shields.io/npm/v/@ozongo/dsh-vibe-learning.svg)](https://www.npmjs.com/package/@ozongo/dsh-vibe-learning)
-[![version](https://img.shields.io/badge/version-0.2.0-blue.svg)](https://www.npmjs.com/package/@ozongo/dsh-vibe-learning)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 `DSH ^0.3.0-rc.1` · `中文 / English` · `无需独立服务`
@@ -139,7 +138,7 @@ test/core.test.mjs         node:test 纯逻辑单测
 ```bash
 pnpm install       # 安装开发/测试依赖（运行时 DSH 包用 DSH 安装里的版本）
 pnpm run build     # esbuild -> lib/client.js
-pnpm test          # node --test（16 个单测）
+pnpm test          # node --test（20 个单测）
 pnpm run check     # 校验 lib/client.js 是最新构建
 pnpm run bench -- --answers <dir>   # 答案质量 bench（离线复查；或 --model --base-url 调模型）
 ```

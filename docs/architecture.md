@@ -53,7 +53,7 @@
 | [lib/client.js](../lib/client.js) | 构建产物（约 3330 行，不压缩） | 别手改，改源码后 `pnpm run build` |
 | [test/core.test.mjs](../test/core.test.mjs) | Host / 纯逻辑单测（8 个） | — |
 | [test/client-bundle.test.mjs](../test/client-bundle.test.mjs) | bundle 模块 id、README 版本徽章、字典 key / 颜色文案、示例题目池校验（5 个） | — |
-| [test/view-schema.test.mjs](../test/view-schema.test.mjs) | view schema 与 answer-spec 同步、`viewIssue` / `inspectAnswer`（3 个） | — |
+| [test/view-schema.test.mjs](../test/view-schema.test.mjs) | view schema 与 answer-spec / 文档同步、`viewIssue` / `inspectAnswer`（7 个） | — |
 
 ## 3. 装载与装配
 
@@ -349,9 +349,9 @@ const handle = await ctx.agents.create({
 | `view` | `kind` ∈ `draw` / `steps` / `compare` / `instance` / `formula`，见下表 |
 | `saved` | `{ t: 'saved', path, note? }`；`path` 非空，客户端用 `onOpenFile` 打开（会去掉开头的 `files/`） |
 
-`view` 五种 `kind`（`viewIssue`（[view-schema.js](../src/shared/view-schema.js)）校验，`VIEW_KINDS` 也从它导出；客户端按这些字段渲染）：
+`view` 五种 `kind`（字段说明是 `VIEW_SCHEMA.fields`，硬校验是 `viewIssue`，都在 [view-schema.js](../src/shared/view-schema.js)；`VIEW_KINDS` 也从它导出；客户端按这些字段渲染）：
 
-| `kind` | 必需 / 可选字段 | 校验（`parse.js`） |
+| `kind` | 必需 / 可选字段（`VIEW_SCHEMA.fields`） | 校验（`view-schema.js`） |
 | --- | --- | --- |
 | `draw` | `svg`；可选 `title`、`alt`、`kept`（ISO 时间） | `svg` 以 `<svg` 开头（正则 `/^\s*<svg[\s>]/i`） |
 | `steps` | `steps[]`；可选 `svg`（分层写法）或每个 step 的 `svg`（每页一张图）、`title`、`alt`；`steps[].say` 或 `md` | `steps` 非空；要么 `svg` 以 `<svg` 开头，要么某个 step 的 `svg` 以 `<svg` 开头 |
@@ -363,7 +363,7 @@ const handle = await ctx.agents.create({
 
 `toBlocks(objs, raw)` 的兜底：没有识别出任何块、但 `raw` 非空时，把整段原文变成一个 `{ t: 'text', md: raw.trim() }`；`parseAnswer(text)` 只在 `scan` 没找到对象时才用原文做这个兜底。`parseFirstObject(text)` 用于 `prepare` / 自测 / 批改的单个 JSON 对象。
 
-`inspectAnswer(text)` 不改变 `toBlocks` 的判定，只给出可数的诊断：`dropped`（每个被丢对象的 `index` + `reason`，如 `view "draw": svg must be a string starting with <svg`）、`byKind`、`stepsPages` / `stepsOutOfRange`（3–7 页）、`svgSizes` / `svgOver12k`（12KB）、`textChars`。`ask` 在 `blocks` 为空时把第一条 `dropped.reason` 拼进错误文案；`scripts/bench-answers.mjs` 用同一份数据做报告。
+`inspectAnswer(text)` 的 `blocks` 直接取 `toBlocks(objs, objs.length ? '' : src)` 的结果（与 `parseAnswer` 完全一致，含纯文本的 raw 兜底；`rawFallback` 标出这种情况），只读地给出诊断：`dropped`（有 `t` 但未通过校验的块的 `index` + `reason`）、`ignored`（没有 `t` 的普通 JSON 对象，不计入 dropped）、`byKind`、`stepsPages` / `stepsOutOfRange`（3–7 页）、`svgSizes` / `svgOver12k`（12KB）、`svgBadXml` / `svgMissingViewBox` / `svgWidthHeight` / `svgBannedTags`、`textChars` / `textSentences`、`viewsOver2`。`ask` 在 `blocks` 为空时把第一条 `dropped.reason` 拼进错误文案；`scripts/bench-answers.mjs` 用同一份数据做报告。
 
 ### 5.4 `quizzes`
 

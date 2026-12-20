@@ -21,7 +21,7 @@ pnpm run bench -- --answers <dir>  # 答案质量 bench（dev only；要 --answe
 - 客户端相关（`src/client/**`、`src/shared/**`、`src/host/remote.js`）→ `pnpm run build` → 刷新 DSH 页面。
 - `src/host/**`、`prompts/answer-spec.md`、`prompts/topic-spec.md`、`cordis.patch.yml`、`package.json`、`locale/*.json` → 重载或重装插件（见 `docs/development.md` §3.2）。
 - 提示词文件由 `src/host/prompt.js` 在模块加载时读一次，改了必须重载 Host；只 build 不会生效。
-- 改 `package.json` 的 `version` 时同步 `README.md` 与 `README.en.md` 的版本徽章（`test/client-bundle.test.mjs` 会断言）。
+- 版本徽章走 `img.shields.io/npm/v/<包名>` 动态读取 npm，改 `package.json` 的 `version` 时无需改 README；两个 README 必须保留这条徽章（`test/client-bundle.test.mjs` 会断言）。
 
 ## 测试注意
 
