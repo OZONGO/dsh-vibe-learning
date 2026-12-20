@@ -333,6 +333,8 @@ opts = { thread?, anchor?, retell?, card?, fromCard? }
 
 ### 5.5 ViewBlock 与五个图块组件
 
+字段校验的单一来源是 [src/shared/view-schema.js](../src/shared/view-schema.js) 的 `VIEW_SCHEMA`（`viewIssue(o)` 返回 '' 或一条原因）；`VIEW_KINDS` 也从它导出。`inspectAnswer(text)` 的 `dropped[].reason` 就是 `viewIssue` 的原因。
+
 **`Blocks({ blocks, onOpenFile, keepable = false, onKeep = () => {}, stepKey = '' })`**
 
 `arr(blocks).map((block, i) => ...)`：
@@ -587,14 +589,14 @@ opts = { thread?, anchor?, retell?, card?, fromCard? }
 
 | 想做的事 | 要改的地方 |
 | --- | --- |
-| 新增一种 `view.kind` | ① [src/shared/parse.js](../src/shared/parse.js) 的 `VIEW_KINDS` + `validView`；② `ViewBlock` 的分发与一个新组件；③ [prompts/answer-spec.md](../prompts/answer-spec.md) 里告诉模型怎么写；④ CSS；⑤ 单测（`toBlocks` 能通过校验）；⑥ 本文件与架构文档 |
+| 新增一种 `view.kind` | ① [src/shared/view-schema.js](../src/shared/view-schema.js) 的 `VIEW_SCHEMA`（`VIEW_KINDS` / `viewIssue` 从它导出，`toBlocks` 用它）；② `ViewBlock` 的分发与一个新组件；③ [prompts/answer-spec.md](../prompts/answer-spec.md) 里告诉模型怎么写；④ CSS；⑤ 单测（`toBlocks` 能通过校验，`test/view-schema.test.mjs` 会查 answer-spec 同步）；⑥ 本文件与架构文档 |
 | 新增远程方法 | ① 在 [src/host/remote.js](../src/host/remote.js) 的 `REMOTE_METHODS` 里加名字（Host / Client 的 descriptor 都会自动生成）；② 在 `VibeLearningService` 里实现同名方法；③ 客户端用 `deps.call('method', input)`。typert 的 schema 目前是空数组，不需要另写 schema |
 | 新增 UI 文案 | `dictionary.js` 的 `zh` 与 `en` 同时加 key；用 `t('key')` / `t('key', { n })` |
 | 新增主题字段 | ① `VibeStore.createTopic` 与 `loadTopic` 的兜底；② 相关 service 方法；③ 客户端读取点；④ 文档 § 5 |
 | 新增或改样式 | 改 `CSS` 模板字符串；颜色走 `--vl-*` 映射；不要写死浅色 / 深色 |
 | 改 `/learn` 行为 | [src/host/index.js](../src/host/index.js) 的 `commands.register` handler；`pendingOpen` 的消费在客户端 `refreshHome` |
 | 改模型 / 权限设置 UI | `SettingsPanel`（主题）与 `HomeSettingsDialog`（默认）；后端 `setTopicModel` / `setTopicPermission` / `setSettings` |
-| 改回答格式 | [prompts/answer-spec.md](../prompts/answer-spec.md)（Host 启动时读入，改完要重载 Host）；可能同步 `validView` |
+| 改回答格式 | [prompts/answer-spec.md](../prompts/answer-spec.md)（Host 启动时读入，改完要重载 Host）；可能同步 `view-schema.js` 的 `VIEW_SCHEMA` |
 
 ## 10. 已知的重复与遗留
 

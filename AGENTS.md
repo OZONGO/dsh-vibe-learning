@@ -10,6 +10,7 @@ npm install --prefix .tools     # 写 .tools/（已 gitignore）
 pnpm run build                  # 重写 lib/client.js
 pnpm run check                  # 内存重建并与 lib/client.js 逐字节比较
 pnpm test                       # node:test
+pnpm run bench -- --answers <dir>  # 答案质量 bench（dev only；要 --answers 或模型）
 ```
 
 - `lib/client.js` 是 `src/client/index.jsx` 的构建产物，不要手改；改完客户端源码要 `pnpm run build`，再刷新 DSH 页面。
@@ -26,6 +27,7 @@ pnpm test                       # node:test
 
 - `test/core.test.mjs` 在动态 import `src/host/store.js` 之前把 `DSH_HOME` 设为 `fs.mkdtempSync` 的临时目录：`VibeStore` 构造时就调用 `dshPath('data', 'vibe-learning')` 定下数据根目录。新测试照做，否则会读写真实的 `<DSH_HOME>/data/vibe-learning/`。
 - 测试不调用真实模型或网络：用 stub 替换 `runAgent`（见 `test/core.test.mjs`）。
+- `pnpm run bench` 会调真实模型（或读 `--answers` 的存档），不在 `pnpm test` 里。
 - 改了 Host 方法、提示词或 UI，按 `docs/development.md` §6 的清单在真实 DSH 里手工回归（自动测试覆盖不了装载和真实模型输出）。
 
 ## 硬约束

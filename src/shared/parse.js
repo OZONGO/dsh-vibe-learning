@@ -1,7 +1,9 @@
 // Shared parser for Vibe Learning's JSON-lines answer protocol.
 // This file runs in both the DSH Host (Node) and the bundled browser Client.
 
-export const VIEW_KINDS = new Set(['draw', 'steps', 'compare', 'instance', 'formula'])
+import { viewIssue } from './view-schema.js'
+
+export { VIEW_KINDS, VIEW_SCHEMA, viewIssue } from './view-schema.js'
 
 export function scan(text) {
   const objs = []
@@ -76,18 +78,15 @@ export function repair(s) {
   return null
 }
 
-function validView(o) {
-  if (!o || typeof o !== 'object' || !VIEW_KINDS.has(o.kind)) return false
-  if (o.kind === 'draw') return typeof o.svg === 'string' && /^\s*<svg[\s>]/i.test(o.svg)
-  if (o.kind === 'steps') {
-    if (!Array.isArray(o.steps) || !o.steps.length) return false
-    return (typeof o.svg === 'string' && /^\s*<svg[\s>]/i.test(o.svg))
-      || o.steps.some((step) => step && typeof step.svg === 'string' && /^\s*<svg[\s>]/i.test(step.svg))
+function blockIssue(o) {
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return 'block is not an object'
+  if (o.t === 'text') return typeof o.md === 'string' && o.md.trim() ? '' : 'text block needs a non-empty md string'
+  if (o.t === 'view') {
+    const issue = viewIssue(o)
+    return issue ? 'view "' + String(o.kind) + '": ' + issue : ''
   }
-  if (o.kind === 'compare') return Array.isArray(o.items) && o.items.length >= 2 && Array.isArray(o.rows)
-  if (o.kind === 'instance') return typeof o.code === 'string' || Array.isArray(o.rows)
-  if (o.kind === 'formula') return typeof o.tex === 'string' && o.tex.trim().length > 0
-  return false
+  if (o.t === 'saved') return typeof o.path === 'string' && o.path.trim() ? '' : 'saved block needs a path'
+  return 'unknown block type: ' + JSON.stringify(o.t)
 }
 
 export function toBlocks(objs, raw = '') {
@@ -95,7 +94,7 @@ export function toBlocks(objs, raw = '') {
   for (const o of Array.isArray(objs) ? objs : []) {
     if (!o || typeof o !== 'object') continue
     if (o.t === 'text' && typeof o.md === 'string' && o.md.trim()) blocks.push({ t: 'text', md: o.md })
-    else if (o.t === 'view' && validView(o)) blocks.push(o)
+    else if (o.t === 'view' && !viewIssue(o)) blocks.push(o)
     else if (o.t === 'saved' && typeof o.path === 'string' && o.path.trim()) {
       blocks.push({ t: 'saved', path: String(o.path), note: String(o.note || '') })
     }
@@ -126,4 +125,49 @@ export function answerText(qa) {
     })
     .filter(Boolean)
     .join(' ')
+}
+
+const SVG_LIMIT_BYTES = 12 * 1024
+
+// Machine-readable diagnostics for an answer (the bench and service errors use
+// it). Counting-only: it never changes what toBlocks accepts.
+export function inspectAnswer(text) {
+  const src = String(text ?? '')
+  const { objs } = scan(src)
+  const blocks = []
+  const dropped = []
+  for (let i = 0; i < objs.length; i++) {
+    const reason = blockIssue(objs[i])
+    if (reason) dropped.push({ index: i, reason })
+    else blocks.push(objs[i])
+  }
+  const byKind = {}
+  const stepsPages = []
+  const svgSizes = []
+  let textChars = 0
+  for (const b of blocks) {
+    if (b.t === 'text') textChars += b.md.length
+    if (b.t !== 'view') continue
+    byKind[b.kind] = (byKind[b.kind] || 0) + 1
+    if (b.kind === 'steps') stepsPages.push(Array.isArray(b.steps) ? b.steps.length : 0)
+    if (typeof b.svg === 'string') svgSizes.push(new TextEncoder().encode(b.svg).length)
+    if (b.kind === 'steps' && Array.isArray(b.steps)) {
+      for (const step of b.steps) {
+        if (step && typeof step.svg === 'string') svgSizes.push(new TextEncoder().encode(step.svg).length)
+      }
+    }
+  }
+  return {
+    chars: src.length,
+    objects: objs.length,
+    blocks: blocks.length,
+    dropped,
+    views: blocks.filter((b) => b.t === 'view').length,
+    byKind,
+    stepsPages,
+    stepsOutOfRange: stepsPages.filter((n) => n < 3 || n > 7).length,
+    svgSizes,
+    svgOver12k: svgSizes.filter((n) => n > SVG_LIMIT_BYTES).length,
+    textChars,
+  }
 }

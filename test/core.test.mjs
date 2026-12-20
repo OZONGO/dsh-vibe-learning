@@ -147,6 +147,19 @@ test('self-test generation and grading create review items only for wrong answer
   assert.equal(items[0].questionId, 'q1')
 })
 
+test('ask reports the reason an invalid view block was dropped', async () => {
+  const service = new VibeLearningService(mockCtx())
+  service.runAgent = async (job) => {
+    job.text = '{"t":"view","kind":"draw","svg":"not svg"}'
+    return { text: job.text, sessionId: 's', selection: { provider: 'p', model: 'm' } }
+  }
+  const { topicId } = service.createTopic({ q: 'Why?' })
+  for (const job of service.jobs.values()) if (job.topicId === topicId) job.cancel = () => {}
+  const { jobId } = service.ask({ topicId, question: 'Why?' })
+  await assert.rejects(waitForJob(service, jobId), /The model returned no usable answer: view "draw": svg must be/)
+  service.dispose()
+})
+
 test('home default settings apply to newly created topics', () => {
   const service = new VibeLearningService(mockCtx())
   service.runAgent = async (job) => {

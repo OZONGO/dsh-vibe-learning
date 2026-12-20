@@ -3,5 +3,6 @@ node_modules/
 .tmp/
 test/.tmp/
 *.tmp
+bench-out/
 # Local reference projects (kept for reference only; not built or committed)
 references/

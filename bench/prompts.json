@@ -1,0 +1,80 @@
+[
+  {
+    "id": "steps-web-request",
+    "expect": "steps",
+    "question": "在浏览器地址栏输入一个网址并回车后，到看见网页之前，中间发生了什么？",
+    "topic": { "title": "从输入网址到看见网页", "scope": "弄懂一次网页请求从 DNS 到渲染的主要步骤" }
+  },
+  {
+    "id": "steps-boiling",
+    "expect": "steps",
+    "question": "烧开水时，壶底的气泡为什么先变大，后来又消失了？",
+    "topic": { "title": "水沸腾时气泡的变化", "scope": "弄懂沸腾前后气泡变化的物理过程" }
+  },
+  {
+    "id": "draw-seasons",
+    "expect": "draw",
+    "question": "为什么地球上有四季？",
+    "topic": { "title": "四季是怎么来的", "scope": "弄懂太阳高度和日照时间为什么随季节变化" }
+  },
+  {
+    "id": "draw-photosynthesis",
+    "expect": "draw",
+    "question": "光合作用里，光反应和暗反应是怎么衔接的？",
+    "topic": { "title": "光合作用的两个阶段", "scope": "弄懂光反应和暗反应之间能量与物质的去向" }
+  },
+  {
+    "id": "compare-tcp-udp",
+    "expect": "compare",
+    "question": "TCP 和 UDP 有什么区别？",
+    "topic": { "title": "TCP 和 UDP 的区别", "scope": "弄懂两种传输层协议的取舍" }
+  },
+  {
+    "id": "compare-memory-disk",
+    "expect": "compare",
+    "question": "内存和硬盘有什么区别？",
+    "topic": { "title": "内存与硬盘", "scope": "弄懂计算机里两种存储的分工" }
+  },
+  {
+    "id": "instance-event-loop",
+    "expect": "instance",
+    "question": "下面这段代码会按什么顺序打印？为什么？\n```js\nsetTimeout(() => console.log('A'), 0)\nPromise.resolve().then(() => console.log('B'))\nconsole.log('C')\n```",
+    "topic": { "title": "事件循环里的两种队列", "scope": "弄懂宏任务、微任务和同步代码的先后顺序" }
+  },
+  {
+    "id": "instance-python-yield",
+    "expect": "instance",
+    "question": "这段 Python 代码里的 yield 在做什么？\n```python\ndef count(n):\n    for i in range(n):\n        yield i\n```",
+    "topic": { "title": "生成器和 yield", "scope": "弄懂生成器什么时候执行、yield 返回什么" }
+  },
+  {
+    "id": "formula-compound",
+    "expect": "formula",
+    "question": "复利公式怎么读？每个符号是什么意思？",
+    "topic": { "title": "复利", "scope": "弄懂复利公式和它的每个符号" }
+  },
+  {
+    "id": "formula-bayes",
+    "expect": "formula",
+    "question": "贝叶斯公式是什么，怎么读？",
+    "topic": { "title": "贝叶斯公式", "scope": "弄懂先验、似然、后验三个量的关系" }
+  },
+  {
+    "id": "card-notion",
+    "expect": "draw",
+    "card": true,
+    "question": "「条件概率」是什么意思？",
+    "topic": { "title": "条件概率", "scope": "理解条件概率的含义" }
+  },
+  {
+    "id": "retell-opportunity-cost",
+    "expect": "draw",
+    "mode": "retell",
+    "question": "我用自己的话说一遍：机会成本就是选了 A 就不能选 B，所以 A 的成本就是 B。",
+    "sourceQa": {
+      "q": "什么是机会成本？",
+      "blocks": [{ "t": "text", "md": "机会成本是你为了得到某样东西而放弃的、价值最高的那个选择。" }]
+    },
+    "topic": { "title": "机会成本", "scope": "弄懂机会成本的含义" }
+  }
+]

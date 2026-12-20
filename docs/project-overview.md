@@ -2,7 +2,7 @@
 
 > 本文面向第一次接触这个仓库的开发者：它是什么、用户怎么用、数据放在哪里、哪些事不做，以及仓库各目录的职责。
 > 实现细节见 [架构与数据流](./architecture.md)，客户端组件与接口契约见 [组件相关](./component-api.md)，构建、测试和回归见 [开发方式、命令和回归清单](./development.md)。
-> 对应版本：`0.1.5`（见 [package.json](../package.json)）。
+> 对应版本：`0.2.0`（见 [package.json](../package.json)）。
 
 ## 1. 这是什么
 
@@ -15,7 +15,7 @@
 | 项目 | 值 |
 | --- | --- |
 | npm 包名 | `@ozongo/dsh-vibe-learning` |
-| 当前版本 | `0.1.5` |
+| 当前版本 | `0.2.0` |
 | 许可 | MIT（见 [LICENSE](../LICENSE)） |
 | 来源 | 移植自 [Tasihi89/vibe-learning](https://github.com/Tasihi89/vibe-learning)（MIT），原版权归 Tasihi89 所有 |
 | 运行环境 | DeepSeek Harness `^0.3.0-rc.1`，Node.js `>=24.22.3` |
@@ -230,7 +230,8 @@ dsh plugin --profile web update @ozongo/dsh-vibe-learning
 | [src/host/agents.js](../src/host/agents.js) | 隐藏子 agent 与 4 个工具：`vibe_read` / `vibe_search` / `vibe_fetch` / `vibe_write` |
 | [src/host/permissions.js](../src/host/permissions.js) | 读取权限边界（`readAllowed`、`isWritableFile`） |
 | [src/host/remote.js](../src/host/remote.js) | `REMOTE_METHODS`、typert descriptor、`mountVibeLearningRemote` |
-| [src/shared/parse.js](../src/shared/parse.js) | 回答 JSON 行解析：`scan` / `repair` / `toBlocks` / `parseAnswer` |
+| [src/shared/parse.js](../src/shared/parse.js) | 回答 JSON 行解析：`scan` / `repair` / `toBlocks` / `parseAnswer` / `inspectAnswer` |
+| [src/shared/view-schema.js](../src/shared/view-schema.js) | view kind 的单一 schema：`VIEW_SCHEMA` / `VIEW_KINDS` / `viewIssue` |
 | [src/shared/starters.js](../src/shared/starters.js) | 首页示例题目池的随机抽取：`STARTER_COUNT` / `pickStarters` |
 | [src/client/index.jsx](../src/client/index.jsx) | 客户端全部 React 组件与注册逻辑（单个大文件，约 2650 行） |
 | [src/client/dictionary.js](../src/client/dictionary.js) | 中 / 英 UI 文案（258 个 key，两种语言一一对应；含 100 道首页示例题目） |
@@ -239,8 +240,10 @@ dsh plugin --profile web update @ozongo/dsh-vibe-learning
 | [locale/zh.json](../locale/zh.json)、[locale/en.json](../locale/en.json) | 插件在 DSH 插件页里的标题与描述 |
 | [lib/client.js](../lib/client.js) | `pnpm run build` 生成的客户端 bundle（别手改） |
 | [scripts/build-client.mjs](../scripts/build-client.mjs) | esbuild 打包脚本（`--check` 只比较） |
-| [test/core.test.mjs](../test/core.test.mjs) | 7 个 Host / 纯逻辑单测 |
+| [scripts/bench-answers.mjs](../scripts/bench-answers.mjs)、[bench/prompts.json](../bench/prompts.json) | 答案质量 bench（dev only，不进 npm 包）：固定题 → 真 `buildAskPrompt` → 机械检查 → `report.md` |
+| [test/core.test.mjs](../test/core.test.mjs) | 8 个 Host / 纯逻辑单测 |
 | [test/client-bundle.test.mjs](../test/client-bundle.test.mjs) | 5 个 bundle、README 徽章、字典与示例题目池校验 |
+| [test/view-schema.test.mjs](../test/view-schema.test.mjs) | 3 个 view schema 与 answer-spec 同步、`inspectAnswer` 诊断校验 |
 | `docs/` | 这四篇文档 + `screenshots/` 截图 |
 | [submission/](../submission/) | dsh-market 提交描述（`OZONGO__dsh-vibe-learning.yml`） |
 | [references/vibe-learning/](../references/vibe-learning/) | 上游原始实现，只作参考（已 gitignore，不参与构建） |
@@ -269,6 +272,7 @@ dsh plugin --profile web update @ozongo/dsh-vibe-learning
 | 0.1.3 | bundle patch 改用带 scope 的包名 |
 | 0.1.4 | 客户端模块按带 scope 的包名注册（`@ozongo/dsh-vibe-learning`）；新增 bundle 校验测试 |
 | 0.1.5 | 标色选项中文化并在选项前显示色块；修复输入后发送箭头不可见（浅 / 深色主题）；主题页的设置 / 资料面板固定在顶栏下方、不随滚动消失 |
+| 0.2.0 | 答案质量 bench（`scripts/bench-answers.mjs`、`bench/prompts.json`、`inspectAnswer`）；view schema 单一来源（`src/shared/view-schema.js`）；被丢弃的 view 的原因带进 `ask` 的错误文案 |
 
 ## 12. 文档地图
 

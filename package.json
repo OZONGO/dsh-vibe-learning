@@ -1,6 +1,6 @@
 {
   "name": "@ozongo/dsh-vibe-learning",
-  "version": "0.1.5",
+  "version": "0.2.0",
   "description": "Vibe Learning for DeepSeek Harness: ask a question, get an illustrated explanation, retell it, and revisit it later.",
   "license": "MIT",
   "repository": { "type": "git", "url": "https://github.com/OZONGO/dsh-vibe-learning.git" },
@@ -52,6 +52,7 @@
     "@deepseek-ai/dsh-tools": "0.3.0-rc.4"
   },
   "scripts": {
+    "bench": "node scripts/bench-answers.mjs",
     "build": "node scripts/build-client.mjs",
     "check": "node scripts/build-client.mjs --check",
     "test": "node --test test/*.test.mjs"

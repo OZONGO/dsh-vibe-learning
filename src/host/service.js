@@ -8,7 +8,7 @@ import {
   lastTurnEnd,
   makeAgentTools,
 } from './agents.js'
-import { parseAnswer, parseFirstObject, answerText } from '../shared/parse.js'
+import { parseAnswer, parseFirstObject, answerText, inspectAnswer } from '../shared/parse.js'
 import { REMOTE_NAMESPACE } from './remote.js'
 
 const DAY = 24 * 60 * 60 * 1000
@@ -336,7 +336,10 @@ export class VibeLearningService {
       const prompt = buildAskPrompt({ topic: fresh, question: q, thread: String(thread || ''), anchor, retell, card: !!card })
       const { text, sessionId, selection } = await this.runAgent(job, { topic: fresh, prompt, includeWrite: true })
       const parsed = parseAnswer(text)
-      if (!parsed.blocks.length) throw new Error('The model returned no usable answer')
+      if (!parsed.blocks.length) {
+        const first = inspectAnswer(text).dropped[0]
+        throw new Error('The model returned no usable answer' + (first ? ': ' + first.reason : ''))
+      }
       const saved = this.store.loadTopic(topicId)
       if (!saved) throw new Error('Topic not found')
       const qa = {

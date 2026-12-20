@@ -41,16 +41,19 @@
 | [src/host/agents.js](../src/host/agents.js) | 隐藏子 agent 与 4 个工具 | `makeAgentTools`、`createHiddenAgent`、`extractFinalAssistantText`、`lastTurnEnd` |
 | [src/host/permissions.js](../src/host/permissions.js) | 读取权限边界 | `readAllowed`、`allowedRoots`、`isWritableFile`、`isInside` |
 | [src/host/remote.js](../src/host/remote.js) | typert 远程描述 | `REMOTE_METHODS`、`REMOTE_DESCRIPTORS`、`mountVibeLearningRemote` |
-| [src/shared/parse.js](../src/shared/parse.js) | 回答 JSON 行解析（Host 与 Client 共用） | `scan`、`repair`、`toBlocks`、`parseAnswer`、`parseFirstObject`、`answerText` |
+| [src/shared/parse.js](../src/shared/parse.js) | 回答 JSON 行解析（Host 与 Client 共用） | `scan`、`repair`、`toBlocks`、`parseAnswer`、`parseFirstObject`、`answerText`、`inspectAnswer` |
+| [src/shared/view-schema.js](../src/shared/view-schema.js) | view kind 的单一 schema（Host 与 Client 共用） | `VIEW_SCHEMA`、`VIEW_KINDS`、`viewIssue` |
 | [src/shared/starters.js](../src/shared/starters.js) | 首页示例题目池的随机抽取 | `STARTER_COUNT`、`STARTER_PICK`、`pickStarters` |
 | [src/client/index.jsx](../src/client/index.jsx) | 客户端组件、状态与注册（单文件约 2650 行） | `window.__ModuleLoader__.load(...)` 工厂 |
 | [src/client/dictionary.js](../src/client/dictionary.js) | UI 文案字典 | `zh`、`en`（各 258 个 key；含 100 条 `home.starter.*`） |
 | [prompts/answer-spec.md](../prompts/answer-spec.md) | 回答格式（模型每次都读到的全文） | 由 `prompt.js` 在模块加载时读入 |
 | [prompts/topic-spec.md](../prompts/topic-spec.md) | 开题格式 | 同上 |
 | [scripts/build-client.mjs](../scripts/build-client.mjs) | esbuild 打包客户端 | `--check` 只比较不写 |
+| [scripts/bench-answers.mjs](../scripts/bench-answers.mjs)、[bench/prompts.json](../bench/prompts.json) | 答案质量 bench（dev only，不进 npm 包） | `buildPromptFor`、`gradeAnswer`、`inspectAnswer` |
 | [lib/client.js](../lib/client.js) | 构建产物（约 3330 行，不压缩） | 别手改，改源码后 `pnpm run build` |
-| [test/core.test.mjs](../test/core.test.mjs) | Host / 纯逻辑单测（7 个） | — |
+| [test/core.test.mjs](../test/core.test.mjs) | Host / 纯逻辑单测（8 个） | — |
 | [test/client-bundle.test.mjs](../test/client-bundle.test.mjs) | bundle 模块 id、README 版本徽章、字典 key / 颜色文案、示例题目池校验（5 个） | — |
+| [test/view-schema.test.mjs](../test/view-schema.test.mjs) | view schema 与 answer-spec 同步、`viewIssue` / `inspectAnswer`（3 个） | — |
 
 ## 3. 装载与装配
 
@@ -346,7 +349,7 @@ const handle = await ctx.agents.create({
 | `view` | `kind` ∈ `draw` / `steps` / `compare` / `instance` / `formula`，见下表 |
 | `saved` | `{ t: 'saved', path, note? }`；`path` 非空，客户端用 `onOpenFile` 打开（会去掉开头的 `files/`） |
 
-`view` 五种 `kind`（`toBlocks` 的 `validView` 校验，客户端按这些字段渲染）：
+`view` 五种 `kind`（`viewIssue`（[view-schema.js](../src/shared/view-schema.js)）校验，`VIEW_KINDS` 也从它导出；客户端按这些字段渲染）：
 
 | `kind` | 必需 / 可选字段 | 校验（`parse.js`） |
 | --- | --- | --- |
@@ -359,6 +362,8 @@ const handle = await ctx.agents.create({
 客户端渲染时的上限：`compare` 最多 4 列 / 8 行；`instance` 的 `code` 最多 60 行、`rows` 最多 12 行；`steps` 的翻页状态只存在当前页面会话的内存里（见 [组件相关](./component-api.md#55-viewblock-与五个图块组件)）。
 
 `toBlocks(objs, raw)` 的兜底：没有识别出任何块、但 `raw` 非空时，把整段原文变成一个 `{ t: 'text', md: raw.trim() }`；`parseAnswer(text)` 只在 `scan` 没找到对象时才用原文做这个兜底。`parseFirstObject(text)` 用于 `prepare` / 自测 / 批改的单个 JSON 对象。
+
+`inspectAnswer(text)` 不改变 `toBlocks` 的判定，只给出可数的诊断：`dropped`（每个被丢对象的 `index` + `reason`，如 `view "draw": svg must be a string starting with <svg`）、`byKind`、`stepsPages` / `stepsOutOfRange`（3–7 页）、`svgSizes` / `svgOver12k`（12KB）、`textChars`。`ask` 在 `blocks` 为空时把第一条 `dropped.reason` 拼进错误文案；`scripts/bench-answers.mjs` 用同一份数据做报告。
 
 ### 5.4 `quizzes`
 
@@ -512,7 +517,7 @@ handler: async ({ rawInput }) => {
 1. `ask({ topicId, question, thread = '', anchor = null, retell = null, card = false })`：校验主题存在，`cleanString(question, 8000)` 不能为空；`startJob('ask', …)`，立即返回 `{ jobId }`。
 2. runner 里重新 `loadTopic` → `buildAskPrompt(...)` → `runAgent(job, { topic: fresh, prompt, includeWrite: true })`。
 3. 流式：`agent/assistant-stream` 帧被 `onAssistantStream` 写进 `job.text` / `job.statusKey`。客户端 `waitForJob` 的 `onTick` 把 `job.text` 交给 `partialBlocks(text)`：`scan` 出已完整的对象 → `toBlocks`，对还没闭合的尾段用 `repair` 尝试补全成对象 → 能识别就先渲染。`statusKey` 映射到「在想 / 在写 / 在查资料」。
-4. 回答结束：`parseAnswer(text)` → `{ objects, blocks }`；`blocks` 为空则抛 `The model returned no usable answer`。
+4. 回答结束：`parseAnswer(text)` → `{ objects, blocks }`；`blocks` 为空则抛 `The model returned no usable answer`（有被丢弃的对象时带 `: <第一条 dropped.reason>`）。
 5. 再 `loadTopic`（防并发覆盖），push 一条 QA：
 
    ```js

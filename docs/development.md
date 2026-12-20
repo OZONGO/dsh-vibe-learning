@@ -46,7 +46,8 @@ pnpm run check
 | `npm install --prefix .tools` | npm | 安装 esbuild（构建脚本需要；新克隆先建 `.tools/package.json`，见 §1.2） |
 | `pnpm run build` | `node scripts/build-client.mjs` | 把 `src/client/index.jsx` 打成 `lib/client.js` |
 | `pnpm run check` | `node scripts/build-client.mjs --check` | 内存里重新构建并和现有 `lib/client.js` **逐字节比较** |
-| `pnpm test` | `node --test test/*.test.mjs` | 跑 `test/core.test.mjs` + `test/client-bundle.test.mjs`（当前 12 个测试） |
+| `pnpm test` | `node --test test/*.test.mjs` | 跑 `test/core.test.mjs` + `test/client-bundle.test.mjs` + `test/view-schema.test.mjs`（当前 16 个测试） |
+| `pnpm run bench -- ...` | `node scripts/bench-answers.mjs` | 答案质量 bench（dev only，要模型或 `--answers`；见 §2.3） |
 
 ### 2.1 `pnpm run build`
 
@@ -57,10 +58,26 @@ pnpm run check
 
 ### 2.2 `pnpm test`
 
-- Node 内置 test runner，无需装测试框架。当前 **12 个测试全部通过**（`core.test.mjs` 7 个 + `client-bundle.test.mjs` 5 个）。
+- Node 内置 test runner，无需装测试框架。当前 **16 个测试全部通过**（`core.test.mjs` 8 个 + `client-bundle.test.mjs` 5 个 + `view-schema.test.mjs` 3 个）。
 - `test/core.test.mjs` 在文件顶部先把 `process.env.DSH_HOME` 指向 `fs.mkdtempSync(path.join(os.tmpdir(), 'vl-test-'))`，然后才 **动态 import** `store.js` / `service.js`：`VibeStore` 在构造时就调用 `dshPath('data', 'vibe-learning')` 把数据根目录定下来，所以 `DSH_HOME` 要在构造之前设好。最后一个 `cleanup` 测试删除临时目录。
 - `test/client-bundle.test.mjs` 在 `vm` 里执行 `lib/client.js`，断言 `window.__ModuleLoader__.load` 拿到的 `registration.id === package.json name`、`factory` 是函数；并断言 `README.md`、`README.en.md` 的版本徽章包含 `badge/version-<pkg.version>-`；还断言中英字典 key 集合一致、9 个 `topic.color.*` 在中文里是中文色名。
-- README 里写的「7 个单测」是加入 bundle 测试之前的数字；以 `pnpm test` 的输出为准（当前 12 个）。
+- README 的开发段也写了测试数（当前 16 个）；以 `pnpm test` 的输出为准。
+
+### 2.3 答案质量 bench（`scripts/bench-answers.mjs`）
+
+**不是 `pnpm test` 的一部分**（要调真实模型），用来量 [prompts/answer-spec.md](../prompts/answer-spec.md) 的改动。它固定 [bench/prompts.json](../bench/prompts.json) 的 12 道题（覆盖五种 view kind、备注卡片、复述），每道题用**真的 `buildAskPrompt`**（连同 `LEARN_SYSTEM_PROMPT`）生成提示词，回答用 `inspectAnswer(text)` 机械检查。
+
+```bash
+pnpm run bench -- --model <id> --base-url https://…/v1 --key-env BENCH_API_KEY
+pnpm run bench -- --answers <dir>      # 不联网，只复查保存过的 <id>.txt
+```
+
+- 只读不写 key：`--key-env` 指定读哪个环境变量（默认 `BENCH_API_KEY`）；`--base-url` 是 OpenAI-compatible 端点（自动补 `/chat/completions`）。
+- 其它选项：`--only id,id`、`--out <dir>`、`--concurrency`、`--max-tokens`、`--temperature`、`--timeout`。
+- 输出默认 `bench-out/<model>-<stamp>/`（已 gitignore）：`answers/<id>.txt`、`answers/<id>.json`、`report.json`、`report.md`。
+- 汇总：`parseClean`（有可用块、没有 dropped）、`withView`、`kindMatched`（是否有 `expect` 指定的 kind）、`specClean`（没有 issues）、`avgChars`。`issues` 来自 `inspectAnswer`：`dropped` 的原因、`steps` 页数不在 3–7、`svg >12KB`、没有 view。
+- 用法：**改 `answer-spec.md` 前后跑同一份题比数字**（先记基线 → 改 → 再跑；`--answers` 可复查之前的答案）。
+- `bench/prompts.json` 每条：`id` / `expect`（`draw|steps|compare|instance|formula`）/ `question` / `topic{title,scope}`；可选 `card:true`、`mode:'retell'` + `sourceQa`。`expect` 只是提示，不当硬错。
 
 ## 3. 本地开发与调试
 
@@ -108,7 +125,7 @@ pnpm run check
 
 | 想改什么 | 文件 | 注意 |
 | --- | --- | --- |
-| 回答格式 / 画图规则 / 复述格式 | [prompts/answer-spec.md](../prompts/answer-spec.md) | Host 启动时读入；改完要重载 Host。新增 `kind` 要同步 `parse.js` 的 `VIEW_KINDS` / `validView` 与 `ViewBlock` |
+| 回答格式 / 画图规则 / 复述格式 | [prompts/answer-spec.md](../prompts/answer-spec.md) | Host 启动时读入；改完要重载 Host。新增 `kind` 要同步 `src/shared/view-schema.js` 的 `VIEW_SCHEMA` 与 `ViewBlock` |
 | 开题格式（标题 / 底稿 / 来源 / starter） | [prompts/topic-spec.md](../prompts/topic-spec.md) | 同上；`prepareTopicJob` 的清洗字段要对应 |
 | 提示词拼装 | [src/host/prompt.js](../src/host/prompt.js) | `buildAskPrompt` 的段落顺序与开关（`retellHere` / `inRetell` / `card` / `chain`） |
 | 业务方法 / job / 复习算法 | [src/host/service.js](../src/host/service.js) | 20 个远程方法都在这里；新增方法记得加到 `REMOTE_METHODS` |
@@ -122,9 +139,10 @@ pnpm run check
 | 样式 / 主题 | `src/client/index.jsx` 的 `CSS` 模板字符串 | 颜色用 `--vl-*` / DSH token；保持 `--accent` 等 SVG 别名 |
 | 插件元数据 / 图标 | [package.json](../package.json)、[icon.svg](../icon.svg)、[locale/](../locale) | 版本改完同步两个 README 的徽章 |
 | 构建脚本 | [scripts/build-client.mjs](../scripts/build-client.mjs) | esbuild 来自 `.tools/node_modules` |
+| 答案质量 bench | [scripts/bench-answers.mjs](../scripts/bench-answers.mjs)、[bench/prompts.json](../bench/prompts.json) | dev only、不进 `pnpm test`；改 answer-spec 前后跑同一份题比数字（§2.3） |
 | 文档 | `docs/*.md` | 本目录四篇 + `screenshots/` |
 
-新增一种 `view.kind` 的最小清单：`src/shared/parse.js` 的 `VIEW_KINDS` + `validView` → `src/client/index.jsx` 的 `ViewBlock` 分发与新组件 → `prompts/answer-spec.md` → CSS → `test/core.test.mjs` 的解析用例 → 本目录文档。
+新增一种 `view.kind` 的最小清单：`src/shared/view-schema.js` 的 `VIEW_SCHEMA`（`VIEW_KINDS` / `viewIssue` 从它导出，`toBlocks` 用它）→ `src/client/index.jsx` 的 `ViewBlock` 分发与新组件 → `prompts/answer-spec.md` → CSS → `test/core.test.mjs` 的解析用例 → 本目录文档。`test/view-schema.test.mjs` 会查 answer-spec 是否还同步。
 
 ## 5. 测试
 
@@ -137,16 +155,20 @@ pnpm run check
 | permission boundary… | `project` 模式拒绝外部路径；`folders` 模式放行所列目录；`computer` 模式仍拒绝 `.env` |
 | ask saves a parsed QA; review lifecycle… | stub 掉 `runAgent`：`ask` 保存 QA；`addToReview` 去重；改 `dueAt` 后 `listDue` 返回；`rateReview('good')` 后 `dueAt` 在未来 |
 | self-test generation and grading… | stub 模型输出：生成 2 题；选择题答错、简答答对 → 只为错题建 `kind: question` 的复习项 |
+| ask reports the reason an invalid view block was dropped | `blocks` 为空且对象被 `viewIssue` 丢弃时，错误文案带 `: view "draw": …` 的原因 |
 | home default settings apply… | `setSettings` 写入的默认模型 / 权限被下一个新主题继承；重置后新主题回 `null` / `project` |
 | cleanup | 删临时 `DSH_HOME` |
 | client bundle registers… | `lib/client.js` 调 `window.__ModuleLoader__.load`，`id === pkg.name`，`factory` 是函数 |
 | README version badges… | 两个 README 的版本徽章与 `package.json` 的 `version` 一致 |
 | home starter pool… | `home.starter.0–99` 在 zh / en 各有 100 条且互不重复；`pickStarters()` 抽 3 个互不相同的池内下标 |
+| answer-spec documents every view kind… | answer-spec 里出现的 `"kind"` 集合 === `VIEW_KINDS`，且每种 kind 至少有一个 JSON 示例能过 `toBlocks` |
+| viewIssue reports… | `viewIssue` 对坏 view 返回可读原因（不是布尔） |
+| inspectAnswer counts… | `inspectAnswer` 数出 blocks / dropped / byKind / `stepsOutOfRange` / `svgOver12k` |
 
 ### 5.2 没被自动测试覆盖的
 
 - 真实 DSH 的装载、slot 注册、typert remote 往返（`gateway/binding-invalid` 这类问题只有真装一次才会暴露）。
-- 真实模型输出（SVG 质量、JSON 行是否合法、是否按要求画 `steps`）。
+- 真实模型输出（SVG 质量、JSON 行是否合法、是否按要求画 `steps`）——`scripts/bench-answers.mjs` 可以量（要模型端点或 `--answers`），但不在 `pnpm test` 里。
 - 流式显示、选区工具条、备注卡片定位、地图、设置弹窗、复习页、i18n、CSS 响应式等 UI 交互。
 - 权限的完整敏感文件清单（单测只覆盖了 `.env` 和一种越界）。
 - 并发 / 取消竞态。
@@ -201,7 +223,7 @@ pnpm run check
 - [ ] 回答中按「停止」→ 不保存新问答、toast「已停止。」、输入框可用（再问一次正常）
 - [ ] 回答下按钮：复述 / 自测 / 加入复习；复述页里没有「复述」和「加入复习」
 - [ ] 模型报错时显示错误、输入内容被放回输入框、可重试
-- [ ] 空回答（没有可用块）→ 报 `The model returned no usable answer`，不写入空问答
+- [ ] 空回答（没有可用块）→ 报 `The model returned no usable answer`（有被丢弃的对象时带 `: view "draw": …` 原因），不写入空问答
 
 ### 6.4 图块与分步图
 
@@ -296,13 +318,13 @@ pnpm run check
 | `remote.js` / 新增远程方法 | 6.1 装载 + 用到它的那一节 |
 | 任何提交 | `pnpm run check`、`pnpm test`、6.1 前两条 |
 
-**每次提交前的最小集合**：`pnpm run build` → `pnpm run check` → `pnpm test`（12/12）→ 装进 DSH 后走一遍 6.1 和改动对应的那一节。
+**每次提交前的最小集合**：`pnpm run build` → `pnpm run check` → `pnpm test`（16/16）→ 装进 DSH 后走一遍 6.1 和改动对应的那一节。
 
 **回归记录模板**（可写进 PR 描述）：
 
 ```text
 日期 / 版本 / DSH 版本 / profile / 模型：
-自动：pnpm run check ✓  pnpm test 12/12 ✓
+自动：pnpm run check ✓  pnpm test 16/16 ✓
 手工：6.1 ✓  6.2 ✓  …（未跑的分区写原因）
 备注：
 ```
@@ -313,7 +335,7 @@ pnpm run check
 
 1. `pnpm run build`（改了客户端才需要）。
 2. `pnpm run check`。
-3. `pnpm test`（12/12）。
+3. `pnpm test`（16/16）。
 4. 按 § 6 走对应回归。
 5. 检查 `git status`：不要提交 `.tmp/`、`test/.tmp/`、`.tools/`、`node_modules/`、`references/`（都已 gitignore）；不要把用户真实数据或个人信息带进提交。
 6. 提交说明写清改了什么；设计决定写进文档。
