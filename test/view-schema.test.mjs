@@ -5,6 +5,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { VIEW_KINDS, VIEW_SCHEMA, viewIssue } from '../src/shared/view-schema.js'
 import { inspectAnswer, parseAnswer, toBlocks } from '../src/shared/parse.js'
+import { buildAskPrompt } from '../src/host/prompt.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const answerSpec = fs.readFileSync(path.join(root, 'prompts', 'answer-spec.md'), 'utf8')
@@ -30,6 +31,14 @@ test('VIEW_SCHEMA field descriptions match the architecture table', () => {
     const cells = line.split('|').map((cell) => cell.trim().replaceAll('`', '').replaceAll('*', ''))
     assert.equal(cells[2], entry.fields, `${entry.kind} fields should match VIEW_SCHEMA.fields`)
   }
+})
+
+test('buildAskPrompt carries the VIEW_SCHEMA field list', () => {
+  const prompt = buildAskPrompt({
+    topic: { title: 't', scope: '', learner: '', sources: [], qas: [] },
+    question: 'q',
+  })
+  for (const entry of VIEW_SCHEMA) assert.ok(prompt.includes(entry.fields), `${entry.kind} fields should be in the prompt`)
 })
 
 test('viewIssue reports why a view block is rejected instead of silently dropping it', () => {

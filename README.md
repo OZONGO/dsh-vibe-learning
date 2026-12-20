@@ -138,7 +138,7 @@ test/core.test.mjs         node:test 纯逻辑单测
 ```bash
 pnpm install       # 安装开发/测试依赖（运行时 DSH 包用 DSH 安装里的版本）
 pnpm run build     # esbuild -> lib/client.js
-pnpm test          # node --test（20 个单测）
+pnpm test          # node --test（21 个单测）
 pnpm run check     # 校验 lib/client.js 是最新构建
 pnpm run bench -- --answers <dir>   # 答案质量 bench（离线复查；或 --model --base-url 调模型）
 ```

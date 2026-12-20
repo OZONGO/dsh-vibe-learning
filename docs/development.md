@@ -46,7 +46,7 @@ pnpm run check
 | `npm install --prefix .tools` | npm | 安装 esbuild（构建脚本需要；新克隆先建 `.tools/package.json`，见 §1.2） |
 | `pnpm run build` | `node scripts/build-client.mjs` | 把 `src/client/index.jsx` 打成 `lib/client.js` |
 | `pnpm run check` | `node scripts/build-client.mjs --check` | 内存里重新构建并和现有 `lib/client.js` **逐字节比较** |
-| `pnpm test` | `node --test test/*.test.mjs` | 跑 `test/core.test.mjs` + `test/client-bundle.test.mjs` + `test/view-schema.test.mjs`（当前 20 个测试） |
+| `pnpm test` | `node --test test/*.test.mjs` | 跑 `test/core.test.mjs` + `test/client-bundle.test.mjs` + `test/view-schema.test.mjs`（当前 21 个测试） |
 | `pnpm run bench -- ...` | `node scripts/bench-answers.mjs` | 答案质量 bench（dev only，要模型或 `--answers`；见 §2.3） |
 
 ### 2.1 `pnpm run build`
@@ -58,10 +58,10 @@ pnpm run check
 
 ### 2.2 `pnpm test`
 
-- Node 内置 test runner，无需装测试框架。当前 **20 个测试全部通过**（`core.test.mjs` 8 个 + `client-bundle.test.mjs` 5 个 + `view-schema.test.mjs` 7 个）。
+- Node 内置 test runner，无需装测试框架。当前 **21 个测试全部通过**（`core.test.mjs` 8 个 + `client-bundle.test.mjs` 5 个 + `view-schema.test.mjs` 8 个）。
 - `test/core.test.mjs` 在文件顶部先把 `process.env.DSH_HOME` 指向 `fs.mkdtempSync(path.join(os.tmpdir(), 'vl-test-'))`，然后才 **动态 import** `store.js` / `service.js`：`VibeStore` 在构造时就调用 `dshPath('data', 'vibe-learning')` 把数据根目录定下来，所以 `DSH_HOME` 要在构造之前设好。最后一个 `cleanup` 测试删除临时目录。
 - `test/client-bundle.test.mjs` 在 `vm` 里执行 `lib/client.js`，断言 `window.__ModuleLoader__.load` 拿到的 `registration.id === package.json name`、`factory` 是函数；并断言 `README.md`、`README.en.md` 都带 `img.shields.io/npm/v/<包名>` 动态版本徽章（不再校验静态版本号）；还断言中英字典 key 集合一致、9 个 `topic.color.*` 在中文里是中文色名。
-- README 的开发段也写了测试数（当前 20 个）；以 `pnpm test` 的输出为准。
+- README 的开发段也写了测试数（当前 21 个）；以 `pnpm test` 的输出为准。
 
 ### 2.3 答案质量 bench（`scripts/bench-answers.mjs`）
 
@@ -164,6 +164,7 @@ pnpm run bench -- --answers <dir>      # 不联网，只复查保存过的 <id>.
 | home starter pool… | `home.starter.0–99` 在 zh / en 各有 100 条且互不重复；`pickStarters()` 抽 3 个互不相同的池内下标 |
 | answer-spec documents every view kind… | answer-spec 里出现的 `"kind"` 集合 === `VIEW_KINDS`，且每种 kind 至少有一个 JSON 示例能过 `toBlocks` |
 | VIEW_SCHEMA field descriptions… | `VIEW_SCHEMA.fields` 与 docs/architecture.md 的「必需 / 可选字段」表一致 |
+| buildAskPrompt carries the VIEW_SCHEMA field list | `buildAskPrompt` 的 Answer format 后附有由 `VIEW_SCHEMA.fields` 生成的字段速查 |
 | viewIssue reports… | `viewIssue` 对坏 view 返回可读原因（不是布尔） |
 | inspectAnswer counts… | `inspectAnswer` 数出 blocks / dropped / byKind / `stepsOutOfRange` / `svgOver12k` |
 | inspectAnswer agrees with parseAnswer… | 纯文本 raw 兜底：`parseAnswer` 有 1 个 text block，`inspectAnswer` 的 `blocks` 也 =1、`rawFallback:true`；散落的 JSON 对象计入 `ignored` 而不是 `dropped` |
@@ -322,13 +323,13 @@ pnpm run bench -- --answers <dir>      # 不联网，只复查保存过的 <id>.
 | `remote.js` / 新增远程方法 | 6.1 装载 + 用到它的那一节 |
 | 任何提交 | `pnpm run check`、`pnpm test`、6.1 前两条 |
 
-**每次提交前的最小集合**：`pnpm run build` → `pnpm run check` → `pnpm test`（20/20）→ 装进 DSH 后走一遍 6.1 和改动对应的那一节。
+**每次提交前的最小集合**：`pnpm run build` → `pnpm run check` → `pnpm test`（21/21）→ 装进 DSH 后走一遍 6.1 和改动对应的那一节。
 
 **回归记录模板**（可写进 PR 描述）：
 
 ```text
 日期 / 版本 / DSH 版本 / profile / 模型：
-自动：pnpm run check ✓  pnpm test 20/20 ✓
+自动：pnpm run check ✓  pnpm test 21/21 ✓
 手工：6.1 ✓  6.2 ✓  …（未跑的分区写原因）
 备注：
 ```
@@ -339,7 +340,7 @@ pnpm run bench -- --answers <dir>      # 不联网，只复查保存过的 <id>.
 
 1. `pnpm run build`（改了客户端才需要）。
 2. `pnpm run check`。
-3. `pnpm test`（20/20）。
+3. `pnpm test`（21/21）。
 4. 按 § 6 走对应回归。
 5. 检查 `git status`：不要提交 `.tmp/`、`test/.tmp/`、`.tools/`、`node_modules/`、`references/`（都已 gitignore）；不要把用户真实数据或个人信息带进提交。
 6. 提交说明写清改了什么；设计决定写进文档。

@@ -1,9 +1,11 @@
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { answerText } from '../shared/parse.js'
+import { VIEW_SCHEMA } from '../shared/view-schema.js'
 
 const ANSWER_SPEC = fs.readFileSync(fileURLToPath(new URL('../../prompts/answer-spec.md', import.meta.url)), 'utf8')
 const TOPIC_SPEC = fs.readFileSync(fileURLToPath(new URL('../../prompts/topic-spec.md', import.meta.url)), 'utf8')
+const VIEW_FIELDS = VIEW_SCHEMA.map((entry) => '- ' + entry.kind + ': ' + entry.fields).join('\n')
 
 export const LEARN_SYSTEM_PROMPT = [
   'You are the tutor inside Vibe Learning, a DeepSeek Harness plugin.',
@@ -109,7 +111,7 @@ export function buildAskPrompt({ topic, question, thread = '', anchor = null, re
     'Topic: ' + topic.title + (topic.scope ? '. What they want to understand: ' + topic.scope : ''),
     'Sources (only the topic files directory is writable):\n' + sources,
     topic.brief ? '【Brief: curated background】\n' + topic.brief : '',
-    '【Answer format】\n' + ANSWER_SPEC,
+    '【Answer format】\n' + ANSWER_SPEC + '\n\n【View fields (authoritative, generated from VIEW_SCHEMA)】\n' + VIEW_FIELDS,
     retellHere ? retellBrief(topic, thread, retell) : '',
     inRetell ? '【This page is inside a retell】They are asking a follow-up while retelling "' + short(anchorOf(topic, inRetell)?.text || '', 60) + '".' : '',
     chain.length ? '【How this page came about】This is a note created from a selected passage. Stay close to that answer:\n' + chain.join('\nNext, ') : '',

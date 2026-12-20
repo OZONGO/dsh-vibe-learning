@@ -137,7 +137,7 @@ test/core.test.mjs         node:test unit tests for pure logic
 ```bash
 pnpm install       # installs dev/test copies of the DSH packages (DSH supplies them at runtime)
 pnpm run build     # esbuild -> lib/client.js
-pnpm test          # node --test (20 unit tests)
+pnpm test          # node --test (21 unit tests)
 pnpm run check     # verify lib/client.js is up to date
 pnpm run bench -- --answers <dir>   # answer-quality bench (offline recheck; or --model --base-url to call a model)
 ```
