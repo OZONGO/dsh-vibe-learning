@@ -53,9 +53,13 @@ Open DSH Desktop's **Plugins** page, click Add plugin, search for **@ozongo/dsh-
 
 ### Via npm / dsh CLI
 
+Install the plugin:
+
 ```bash
 dsh plugin --profile web add @ozongo/dsh-vibe-learning
 ```
+
+Update the plugin:
 
 ```bash
 dsh plugin --profile web update @ozongo/dsh-vibe-learning

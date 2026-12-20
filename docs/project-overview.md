@@ -180,9 +180,13 @@ createTopic ──► 后台 prepare：标题 / 范围 / 底稿 / 来源 / start
 
 ### 通过 npm / dsh CLI
 
+安装插件：
+
 ```bash
 dsh plugin --profile web add @ozongo/dsh-vibe-learning
 ```
+
+更新插件：
 
 ```bash
 dsh plugin --profile web update @ozongo/dsh-vibe-learning

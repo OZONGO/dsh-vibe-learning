@@ -53,9 +53,13 @@ Vibe Learning 是 DeepSeek Harness（DSH）的原生学习插件：侧边栏多�
 
 ### 通过 npm / dsh CLI
 
+安装插件：
+
 ```bash
 dsh plugin --profile web add @ozongo/dsh-vibe-learning
 ```
+
+更新插件：
 
 ```bash
 dsh plugin --profile web update @ozongo/dsh-vibe-learning
