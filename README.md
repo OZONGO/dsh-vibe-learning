@@ -11,7 +11,7 @@ Vibe Learning 是 DeepSeek Harness（DSH）的原生学习插件：侧边栏多�
 本项目移植自 [Tasihi89/vibe-learning](https://github.com/Tasihi89/vibe-learning)（MIT License），在其基础上适配 DeepSeek Harness。原始版权归 Tasihi89 所有，详见 [LICENSE](LICENSE)。
 
 [![npm version](https://img.shields.io/npm/v/@ozongo/dsh-vibe-learning.svg)](https://www.npmjs.com/package/@ozongo/dsh-vibe-learning)
-[![version](https://img.shields.io/badge/version-0.1.4-blue.svg)](https://www.npmjs.com/package/@ozongo/dsh-vibe-learning)
+[![version](https://img.shields.io/badge/version-0.1.5-blue.svg)](https://www.npmjs.com/package/@ozongo/dsh-vibe-learning)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 `DSH ^0.3.0-rc.4` · `Windows Desktop` · `中文 / English` · 无需独立服务
