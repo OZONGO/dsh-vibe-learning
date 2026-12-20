@@ -75,10 +75,10 @@ pnpm run bench -- --answers <dir>      # 不联网，只复查保存过的 <id>.
 - 只读不写 key：`--key-env` 指定读哪个环境变量（默认 `BENCH_API_KEY`）；`--base-url` 是 OpenAI-compatible 端点（自动补 `/chat/completions`）。
 - 其它选项：`--only id,id`、`--out <dir>`、`--concurrency`、`--max-tokens`、`--temperature`、`--timeout`。
 - 输出默认 `bench-out/<model>-<stamp>/`（已 gitignore）：`answers/<id>.txt`、`answers/<id>.json`、`report.json`、`report.md`。
-- 汇总：`parseClean`（有可用块、没有 dropped）、`withView`、`kindMatched`（是否有 `expect` 指定的 kind）、`specClean`（没有 issues）、`avgChars`。`issues` 来自 `inspectAnswer`：`dropped` 的原因、`steps` 页数不在 3–7、`svg >12KB`、`svgBadXml` / `svgMissingViewBox` / `svgWidthHeight` / `svgBannedTags`、`textSentences >4`、`viewsOver2`、`minDraw`。内容是否正确、讲得好不好、view kind 是否恰当这些**判不了**，要人评或另做 LLM judge（见 §5.2）。
+- 汇总：`parseClean`（有可用块、没有 dropped）、`withView`、`kindMatched`（是否有 `expect` 指定的 kind）、`specClean`（没有 issues）、`avgChars`。`issues` 来自 `inspectAnswer`：`dropped` 的原因、`steps` 页数不在 3–7、`svg >12KB`、`svgBadXml` / `svgMissingViewBox` / `svgWidthHeight` / `svgBannedTags`、`textSentences >4`、`viewsOver2`、`minDraw`。
 - 它只量**可判定的合同（格式/结构）**：不评内容正确性、教学质量或 view kind 是否合适（要人评 / 另做 LLM judge），也没有截图，测不了字号和「压字」。
 - 用法：**改 `answer-spec.md` 前后跑同一份题比数字**（先记基线 → 改 → 再跑；`--answers` 可复查之前的答案）。
-- `bench/prompts.json` 每条：`id` / `expect`（`draw|steps|compare|instance|formula`）/ `question` / `topic{title,scope}`；可选 `card:true`、`mode:'retell'` + `sourceQa`。`expect` 只是提示，不当硬错。
+- `bench/prompts.json` 每条：`id` / `expect`（`draw|steps|compare|instance|formula`）/ `question` / `topic{title,scope}`；可选 `card:true`、`mode:'retell'` + `sourceQa`、`minDraw`（该题期望的最少 draw 数）。`expect` 只是提示，不当硬错。
 
 ## 3. 本地开发与调试
 
@@ -166,7 +166,7 @@ pnpm run bench -- --answers <dir>      # 不联网，只复查保存过的 <id>.
 | VIEW_SCHEMA field descriptions… | `VIEW_SCHEMA.fields` 与 docs/architecture.md 的「必需 / 可选字段」表一致 |
 | buildAskPrompt carries the VIEW_SCHEMA field list | `buildAskPrompt` 的 Answer format 后附有由 `VIEW_SCHEMA.fields` 生成的字段速查 |
 | viewIssue reports… | `viewIssue` 对坏 view 返回可读原因（不是布尔） |
-| inspectAnswer counts… | `inspectAnswer` 数出 blocks / dropped / byKind / `stepsOutOfRange` / `svgOver12k` |
+| inspectAnswer counts… | `inspectAnswer` 数出 blocks / dropped / ignored / rawFallback / byKind / `stepsOutOfRange` / `svgOver12k` / 新增的 SVG、文字合同计数 |
 | inspectAnswer agrees with parseAnswer… | 纯文本 raw 兜底：`parseAnswer` 有 1 个 text block，`inspectAnswer` 的 `blocks` 也 =1、`rawFallback:true`；散落的 JSON 对象计入 `ignored` 而不是 `dropped` |
 | inspectAnswer flags SVG and text contract problems… | 缺 viewBox / 有 width、height / 坏 XML / 禁用标签 / 句子 >4 都能数出来 |
 

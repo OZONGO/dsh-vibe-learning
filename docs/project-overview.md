@@ -272,7 +272,7 @@ dsh plugin --profile web update @ozongo/dsh-vibe-learning
 | 0.1.3 | bundle patch 改用带 scope 的包名 |
 | 0.1.4 | 客户端模块按带 scope 的包名注册（`@ozongo/dsh-vibe-learning`）；新增 bundle 校验测试 |
 | 0.1.5 | 标色选项中文化并在选项前显示色块；修复输入后发送箭头不可见（浅 / 深色主题）；主题页的设置 / 资料面板固定在顶栏下方、不随滚动消失 |
-| 0.2.0 | 答案质量 bench（`scripts/bench-answers.mjs`、`bench/prompts.json`、`inspectAnswer`）；view schema 单一来源（`src/shared/view-schema.js`）；被丢弃的 view 的原因带进 `ask` 的错误文案 |
+| 0.2.0 | 答案质量 bench（`scripts/bench-answers.mjs`、`bench/prompts.json`、`inspectAnswer`，含 SVG / 文字合同检查与复述 `minDraw`）；view schema 单一来源（`src/shared/view-schema.js` 的 `VIEW_SCHEMA.fields` 生成进 `buildAskPrompt`）；被丢弃的 view 的原因带进 `ask` 的错误文案 |
 
 ## 12. 文档地图
 

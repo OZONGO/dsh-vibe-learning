@@ -333,7 +333,7 @@ opts = { thread?, anchor?, retell?, card?, fromCard? }
 
 ### 5.5 ViewBlock 与五个图块组件
 
-字段校验的单一来源是 [src/shared/view-schema.js](../src/shared/view-schema.js) 的 `VIEW_SCHEMA`（`viewIssue(o)` 返回 '' 或一条原因）；`VIEW_KINDS` 也从它导出。`inspectAnswer(text)` 的 `dropped[].reason` 就是 `viewIssue` 的原因。
+字段说明和硬校验的单一来源是 [src/shared/view-schema.js](../src/shared/view-schema.js) 的 `VIEW_SCHEMA`：每条有 `kind`、`fields`、`check`（`viewIssue(o)` 返回 '' 或一条原因）；`VIEW_KINDS` 也从它导出。`buildAskPrompt` 的 Answer format 后会附上由 `VIEW_SCHEMA.fields` 生成的 View fields 速查。`inspectAnswer(text)` 的 `dropped[].reason` 就是 `viewIssue` 的原因。
 
 **`Blocks({ blocks, onOpenFile, keepable = false, onKeep = () => {}, stepKey = '' })`**
 
