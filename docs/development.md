@@ -48,7 +48,7 @@ pnpm run check
 | `npm install --prefix .tools` | npm | 安装 esbuild（构建脚本需要；新克隆先建 `.tools/package.json`，见 §1.2） |
 | `pnpm run build` | `node scripts/build-client.mjs` | 把 `src/client/index.jsx` 打成 `lib/client.js` |
 | `pnpm run check` | `node scripts/build-client.mjs --check` | 内存里重新构建并和现有 `lib/client.js` **逐字节比较** |
-| `pnpm test` | `node --test test/*.test.mjs` | 跑 5 个测试文件：`core` 8 + `client-bundle` 5 + `view-schema` 13 + `fsrs` 8 + `lifecycle` 15（当前 49 个测试） |
+| `pnpm test` | `node --test test/*.test.mjs` | 跑 6 个测试文件：`core` 8 + `client-bundle` 5 + `view-schema` 13 + `fsrs` 8 + `lifecycle` 15 + `svg-source` 6（当前 55 个测试） |
 | `pnpm run clean:legacy-sessions` | `node scripts/clean-legacy-sessions.mjs` | 预览 / 清理 v0.2.0 / v0.2.1（及回退模式）遗留的隐藏子代理会话日志；默认 dry-run，`--apply` 才删（先完全退出 DSH），`--dsh-home <dir>` 覆盖数据目录，`--help` 看用法 |
 | `pnpm run bench -- ...` | `node scripts/bench-answers.mjs` | 答案质量 bench（dev only，要模型或 `--answers`；见 §2.3） |
 
@@ -61,13 +61,14 @@ pnpm run check
 
 ### 2.2 `pnpm test`
 
-- Node 内置 test runner，无需装测试框架。当前 **49 个测试全部通过**：`core.test.mjs` 8 个 + `client-bundle.test.mjs` 5 个 + `view-schema.test.mjs` 13 个 + `fsrs.test.mjs` 8 个 + `lifecycle.test.mjs` 15 个。
+- Node 内置 test runner，无需装测试框架。当前 **55 个测试全部通过**：`core.test.mjs` 8 个 + `client-bundle.test.mjs` 5 个 + `view-schema.test.mjs` 13 个 + `fsrs.test.mjs` 8 个 + `lifecycle.test.mjs` 15 个 + `svg-source.test.mjs` 6 个。
 - `test/core.test.mjs` 在文件顶部先把 `process.env.DSH_HOME` 指向 `fs.mkdtempSync(path.join(os.tmpdir(), 'vl-test-'))`，然后才 **动态 import** `store.js` / `service.js`：`VibeStore` 在构造时就调用 `dshPath('data', 'vibe-learning')` 把数据根目录定下来，所以 `DSH_HOME` 要在构造之前设好。最后一个 `cleanup` 测试删除临时目录。
 - `test/client-bundle.test.mjs` 在 `vm` 里执行 `lib/client.js`，断言 `window.__ModuleLoader__.load` 拿到的 `registration.id === package.json name`、`factory` 是函数；并断言 `README.md`、`README.en.md` 都带 `img.shields.io/npm/v/<包名>` 动态版本徽章（不再校验静态版本号）；还断言中英字典 key 集合一致、9 个 `topic.color.*` 在中文里是中文色名。
 - `test/view-schema.test.mjs` 13 个：answer-spec 与 `VIEW_KINDS` 同步、`VIEW_SCHEMA.fields` 与架构表逐字一致、`buildAskPrompt` 带字段速查、`viewIssue` 拒绝原因、`inspectAnswer` 诊断、raw 兜底 / 截断 JSON / 文本 salvage 的一致性、`toBlocks` 白名单剥离模型写的 `kept`、`viewIssue` 加严后的 steps / compare / instance、`answerText` 全类型投影、严格 XML 实体与根外文本检查。
 - `test/fsrs.test.mjs` 8 个：默认选项；56 条 ts-fsrs 5.4.0 黄金快照（`scheduleReview` 的 10 个字段全部 `===`）；首评学习步（Good 后落在 1h 学习步而不是 3 天）；Again 的 30m 重学步与 24h 到期；JSON 往返确定性；旧数据迁移；`newReviewCard + applyFsrsRating` 确定性；非法评分 / 不支持卡片报错。
 - `test/lifecycle.test.mjs` 15 个：取消 / 终态（同步认领、晚到结果不能覆盖或写库、创建中取消不 `followup`）、`createHiddenAgent` 优先内存 `ArraySessionData` 并传 signal / 回退、anchor 首问提示词与只写一次、`watchJob` / `watchChanges`、FSRS 评分 + `expectedDueAt` 幂等 + 暂停 / 恢复、`consumeOpen`、`updateQA` 白名单、`preparing` 自愈、历史日志只读扫描、descriptor 单一来源、symlink 权限。
-- README 的开发段也写了测试数（当前 49 个）；以 `pnpm test` 的输出为准。
+- `test/svg-source.test.mjs` 6 个：模型 SVG 无 xmlns 时根上补 `xmlns`（已有默认 xmlns 不动、只有 `xmlns:xlink` 也会补）；根标签属性里带引号 `>` 的扫描；`repairSvgSource` 去重复属性（首值胜）、仍转义裸 `&` / 折坏引号；注释、CDATA、引号内值不被误改。
+- README 的开发段也写了测试数（当前 55 个）；以 `pnpm test` 的输出为准。
 
 ### 2.3 答案质量 bench（`scripts/bench-answers.mjs`）
 
@@ -150,6 +151,7 @@ pnpm run bench -- --answers <dir>      # 不联网，只复查保存过的 <id>.
 | 远程方法名 / descriptor | [src/host/remote.js](../src/host/remote.js) | `REMOTE_METHODS`（22 unary）+ `REMOTE_STREAM_METHODS`（2 stream）→ `REMOTE_DESCRIPTORS` 是 Host 与 Client 的单一来源（客户端 `createClientRemoteContribution()`）；改完 `pnpm run build` |
 | 客户端组件 / 交互 | [src/client/index.jsx](../src/client/index.jsx) | 单文件；props 与内部约定见 [组件相关](./component-api.md) |
 | 首页示例题目（100 道池、随机 3 道） | [src/shared/starters.js](../src/shared/starters.js)、[src/client/dictionary.js](../src/client/dictionary.js) | 池是 `home.starter.0–99`（zh / en 各 100 条）；`pickStarters()` 不放回抽 3；改数量同步 `STARTER_COUNT` |
+| SVG 清理与容错 | [src/shared/svg-source.js](../src/shared/svg-source.js)、`src/client/index.jsx` 的 `sanitizeSvg` | 模型 SVG 常不带 xmlns：解析前 `svgWithNamespace` 在根 `<svg>` 补 `xmlns`（否则 `namespaceURI === null` 会被命名空间检查删光）；`repairSvgSource` 还转义裸 `&`、折坏引号、去重复属性（首值胜） |
 | UI 文案 | [src/client/dictionary.js](../src/client/dictionary.js) | `zh` / `en` 同时加，key 集合必须一致 |
 | 样式 / 主题 | `src/client/index.jsx` 的 `CSS` 模板字符串 | 颜色用 `--vl-*` / DSH token；保持 `--accent` 等 SVG 别名 |
 | 插件元数据 / 图标 | [package.json](../package.json)、[icon.svg](../icon.svg)、[locale/](../locale) | 版本徽章动态读 npm，无需手动同步 |
@@ -265,6 +267,7 @@ pnpm run bench -- --answers <dir>      # 不联网，只复查保存过的 <id>.
 - [ ] `saved` 块点击打开文件预览（`.md` 渲染 Markdown，其它显示 `<pre>`）
 - [ ] 含 `<script>` / `<style>` / `<foreignObject>` / `<form>` / `<input>` 等禁用标签、`onclick`、`src` / `srcset`、外链 `href`、`javascript:` / `data:` / 非 `#` 的 `url(...)` / `expression(` 的 SVG 被清理；根 `<svg>` 上的 `id` 也加 `vlN-` 前缀不串图
 - [ ] 坏引号 / 裸 `&` 的 SVG 能修好显示；`&nbsp;` 等非 XML 命名实体显示成字面文本（不整张图消失）；`&amp;` / `&lt;` 等正常保留；根外有文本 / 第二个根时 `inspectAnswer` 计入 `svgBadXml`
+- [ ] 不带 `xmlns` 的 `<svg viewBox=…>`（模型按 answer-spec 示例的写法）能显示图；同一属性重复写（如 `data-step="2-2" data-step="2"`）也能显示（首值胜）
 - [ ] 很宽或很高的 SVG 不会撑破布局（可横向滚动，`max-height: 620px`）
 
 ### 6.5 选字、标记与备注
@@ -360,13 +363,13 @@ pnpm run bench -- --answers <dir>      # 不联网，只复查保存过的 <id>.
 | `remote.js` / 新增远程方法 / 流式推送 | 6.1 装载 + 用到它的那一节 |
 | 任何提交 | `pnpm run check`、`pnpm test`、6.1 前两条 |
 
-**每次提交前的最小集合**：`pnpm run build` → `pnpm run check` → `pnpm test`（49/49）→ 装进 DSH 后走一遍 6.1 和改动对应的那一节。
+**每次提交前的最小集合**：`pnpm run build` → `pnpm run check` → `pnpm test`（55/55）→ 装进 DSH 后走一遍 6.1 和改动对应的那一节。
 
 **回归记录模板**（可写进 PR 描述）：
 
 ```text
 日期 / 版本 / DSH 版本 / profile / 模型：
-自动：pnpm run check ✓  pnpm test 49/49 ✓
+自动：pnpm run check ✓  pnpm test 55/55 ✓
 手工：6.1 ✓  6.2 ✓  …（未跑的分区写原因）
 备注：
 ```
@@ -377,7 +380,7 @@ pnpm run bench -- --answers <dir>      # 不联网，只复查保存过的 <id>.
 
 1. `pnpm run build`（改了客户端才需要）。
 2. `pnpm run check`。
-3. `pnpm test`（49/49）。
+3. `pnpm test`（55/55）。
 4. 按 § 6 走对应回归。
 5. 检查 `git status`：不要提交 `.tmp/`、`test/.tmp/`、`.tools/`、`node_modules/`、`references/`（都已 gitignore）；不要把用户真实数据或个人信息带进提交。
 6. 提交说明写清改了什么；设计决定写进文档。

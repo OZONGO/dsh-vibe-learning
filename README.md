@@ -146,7 +146,7 @@ test/lifecycle.test.mjs    取消 / 终态、watchJob / watchChanges、FSRS、�
 ```bash
 pnpm install       # 安装开发/测试依赖（运行时 DSH 包用 DSH 安装里的版本）
 pnpm run build     # esbuild -> lib/client.js
-pnpm test          # node --test（49 个单测）
+pnpm test          # node --test（55 个单测）
 pnpm run check     # 校验 lib/client.js 是最新构建
 pnpm run bench -- --answers <dir>   # 答案质量 bench（离线复查；或 --model --base-url 调模型）
 pnpm run clean:legacy-sessions      # 预览历史隐藏会话日志（加 --apply 才删，先退出 DSH）

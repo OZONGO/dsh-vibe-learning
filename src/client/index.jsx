@@ -1,5 +1,6 @@
 import { scan, repair, toBlocks, VIEW_KINDS, answerText } from '../shared/parse.js'
 import { pickStarters } from '../shared/starters.js'
+import { repairSvgSource, svgWithNamespace } from '../shared/svg-source.js'
 import { createClientRemoteContribution, REMOTE_NAMESPACE } from '../host/remote.js'
 import { zh, en } from './dictionary.js'
 
@@ -242,25 +243,14 @@ window.__ModuleLoader__.load({
       if (!svg || svg.localName !== 'svg') return null
       return doc
     }
-    // Models occasionally write a CSS declaration with stray quotes inside a
-    // style attribute (`style="...;fill="var(--accent)""`) or a bare & in text.
-    // Fold those back into valid XML so one typo does not hide the whole figure.
-    function repairSvgSource(source) {
-      // XML only defines these five named entities; unknown ones (e.g. &nbsp;) make the
-      // XML parser fail, so escape them as literal text instead of losing the figure.
-      let out = source.replace(/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[\da-fA-F]+);)/g, '&amp;')
-      for (let i = 0; i < 5; i++) {
-        const next = out.replace(/(style="[^"<>]*?)="([^"<>]*?)"([^<>]*?>)/g, (m, before, value, rest) => before + ':' + value + '"' + rest)
-        if (next === out) break
-        out = next
-      }
-      return out
-    }
     function sanitizeSvg(source) {
       const raw = String(source ?? '')
       if (!/^\s*<svg[\s>]/i.test(raw) || typeof DOMParser === 'undefined') return ''
-      let doc = parseSvgDocument(raw)
-      if (!doc) doc = parseSvgDocument(repairSvgSource(raw))
+      // Model SVGs follow the answer-spec examples and omit xmlns. Parsed as
+      // image/svg+xml, those elements have namespaceURI === null and the guard
+      // below would delete every child. Declare the namespace before parsing.
+      let doc = parseSvgDocument(svgWithNamespace(raw))
+      if (!doc) doc = parseSvgDocument(svgWithNamespace(repairSvgSource(raw)))
       if (!doc) return ''
       const svg = doc.documentElement
       // Local names are compared lower-cased: XML keeps source casing, and HTML

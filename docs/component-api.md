@@ -619,9 +619,9 @@ opts = { thread?, anchor?, retell?, card?, fromCard? }
 模型生成的 SVG 是不可信内容，进 DOM 前必须过 `sanitizeSvg`：
 
 1. 不是以 `<svg` 开头、或没有 `DOMParser` → 返回 `''`。
-2. `DOMParser().parseFromString(source, 'image/svg+xml')`；有 `parsererror` 时用 `repairSvgSource` 修一遍再解析：**只把 `amp|lt|gt|quot|apos|#\d+|#x…;` 视为已知实体**，裸 `&` 与 `&nbsp;` 等未知命名实体都转义成字面文本（`&amp;…`），把 `style="…="value""` 这类坏引号折叠回 `:value`（最多 5 轮）。仍失败 → `''`。
+2. 解析前 `svgWithNamespace`（[src/shared/svg-source.js](../src/shared/svg-source.js)）在根 `<svg>` 缺 `xmlns` 时补上 `xmlns="http://www.w3.org/2000/svg"`（模型按 answer-spec 示例不带 xmlns；否则解析后元素 `namespaceURI` 为 `null`，会被第 4 步的命名空间检查删光）。`DOMParser().parseFromString(source, 'image/svg+xml')`；有 `parsererror` 时用 `repairSvgSource` 修一遍再解析：**只把 `amp|lt|gt|quot|apos|#\d+|#x…;` 视为已知实体**，裸 `&` 与 `&nbsp;` 等未知命名实体都转义成字面文本（`&amp;…`），把 `style="…="value""` 这类坏引号折叠回 `:value`（最多 5 轮），并把同一开始标签里重复写的属性名去重（保留第一个值，如 `data-step="2-2" data-step="2"` → `data-step="2-2"`）。仍失败 → `''`。
 3. **根 `<svg>` 本身也参与** id 前缀与属性清理（`[svg, ...svg.querySelectorAll('*')]`，以前 `querySelectorAll('*')` 漏掉根）：给所有 `[id]` 加前缀 `vl<序号>-`（`svgSeq` 自增），记录 `idMap`；之后把 `url(#id)` 与整值 `#id` 重写为新 id。
-4. 禁用标签统一小写比较并扩充：`script`、`style`、`foreignobject`、`image`、`a`、`iframe`、`object`、`embed`、`audio`、`video`、`link`、`meta`、`base`、`form`、`input`、`button`、`textarea`、`select`、`option`、`template`、`portal`、`frame`、`frameset`、`applet`；非 SVG / XLink 命名空间的元素也删掉。
+4. 禁用标签统一小写比较并扩充：`script`、`style`、`foreignobject`、`image`、`a`、`iframe`、`object`、`embed`、`audio`、`video`、`link`、`meta`、`base`、`form`、`input`、`button`、`textarea`、`select`、`option`、`template`、`portal`、`frame`、`frameset`、`applet`；非 SVG / XLink 命名空间的元素也删掉（第 2 步已给缺 xmlns 的模型 SVG 补上 SVG 命名空间，所以这条不会误删；显式声明为其他命名空间的元素仍删掉）。
 5. 删 `on*` 属性与禁用属性 `src` / `srcset` / `srcdoc` / `formaction` / `action` / `background` / `poster` / `dynsrc` / `lowsrc` / `ping`；`href` / `xlink:href` 只允许以 `#` 开头；值里含 `javascript:`、`data:`、非 `#` 的 `url(...)` 或 `expression(` 的属性删除。
 6. 去掉根 `<svg>` 的 `width` / `height`；补 `preserveAspectRatio="xMidYMid meet"` 和 `role="img"`；`XMLSerializer().serializeToString(svg)`。
 7. 用 `dangerouslySetInnerHTML` 插入 `.vl-svg-wrap`（CSS 限制 `max-height: 620px`、`width: 100%`、`height: auto`）。
