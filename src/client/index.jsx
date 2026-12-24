@@ -1,6 +1,6 @@
 import { scan, repair, toBlocks, VIEW_KINDS, answerText } from '../shared/parse.js'
 import { pickStarters } from '../shared/starters.js'
-import { REMOTE_METHODS, REMOTE_PACKAGE, REMOTE_NAMESPACE } from '../host/remote.js'
+import { createClientRemoteContribution, REMOTE_NAMESPACE } from '../host/remote.js'
 import { zh, en } from './dictionary.js'
 
 window.__ModuleLoader__.load({
@@ -42,50 +42,88 @@ window.__ModuleLoader__.load({
       return `${d.getMonth() + 1}/${d.getDate()}`
     }
 
-    function createRemoteContribution() {
-      const codec = (name, parse) => ({
-        mode: 'strict',
-        typeSymbol: `${REMOTE_PACKAGE}#${name}`,
-        create: () => ({ parse }),
-      })
-      const resultCodec = codec('Result', (value) => value)
-      const inputCodec = codec('Input', (value) => {
-        if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Error('vibeLearning input must be an object')
-        return value
-      })
-      const descriptor = (method) => ({
-        id: `${REMOTE_PACKAGE}#${REMOTE_NAMESPACE}/${method}`,
-        service: REMOTE_NAMESPACE,
-        namespace: REMOTE_NAMESPACE,
-        method,
-        invocation: { kind: 'direct' },
-        result: resultCodec,
-        parameters: [{ name: 'input', wire: 'input', source: 'json', codec: inputCodec }],
-      })
-      return { package: REMOTE_PACKAGE, descriptors: REMOTE_METHODS.map(descriptor) }
-    }
-
     function unwrap(response) {
       if (response === undefined || response === null) throw new Error('The learning service returned no response')
       if (response.ok === false) throw new Error(response.error?.message || 'The learning service refused the request')
       return response.value
     }
 
+    const JOB_WAIT_TIMEOUT = 15 * 60 * 1000
+
+    // Wait for a learning job. Preferred path is the Typert mode:'stream' watchJob
+    // incremental stream (delta text + terminal frame); a stream failure or an older
+    // host without watchJob transparently falls back to pollJob polling. A timeout
+    // cancels the Host job so it cannot finish in the background and write a
+    // duplicate answer after the learner has moved on.
     async function waitForJob(api, jobId, onTick) {
       const started = Date.now()
-      for (;;) {
-        const job = unwrap(await api().pollJob({ jobId }))
-        if (onTick) onTick(job)
-        if (job.status === 'done') return job.result
-        if (job.status === 'error') {
-          const err = new Error(job.error || 'cancelled')
-          err.code = job.error || 'error'
-          throw err
+      const timedOut = async () => {
+        try { await api().cancelJob({ jobId }) } catch { /* job may already be gone */ }
+        const err = new Error('Timed out waiting for the model')
+        err.code = 'timeout'
+        return err
+      }
+      const terminal = (status, result, error) => {
+        if (status === 'done') return result
+        const err = new Error(error || 'cancelled')
+        err.code = error || 'error'
+        throw err
+      }
+      let text = ''
+      let statusKey = 'thinking'
+      let outcome = null
+      if (typeof api()?.watchJob === 'function') {
+        let handle = null
+        try {
+          handle = api().watchJob({ jobId })
+          for await (const frame of handle) {
+            if (Date.now() - started > JOB_WAIT_TIMEOUT) {
+              try { handle.dispose?.() } catch { /* ignore */ }
+              throw await timedOut()
+            }
+            if (!frame || typeof frame !== 'object') continue
+            if (frame.type === 'open' && frame.job) {
+              text = frame.job.text || ''
+              statusKey = frame.job.statusKey || statusKey
+              if (onTick) onTick(frame.job)
+              if (frame.job.status !== 'running') {
+                outcome = { status: frame.job.status, result: frame.job.result, error: frame.job.error }
+                break
+              }
+            } else if (frame.type === 'delta') {
+              if (frame.reset) text = frame.delta || ''
+              else text = (text || '') + (frame.delta || '')
+              statusKey = frame.statusKey || statusKey
+              if (onTick) onTick({ id: jobId, status: 'running', text, statusKey, result: null, error: null })
+            } else if (frame.type === 'done') {
+              outcome = { status: 'done', result: frame.result, error: null }
+              break
+            } else if (frame.type === 'error') {
+              outcome = { status: 'error', result: null, error: frame.error }
+              break
+            }
+          }
+        } catch (e) {
+          if (e && e.code === 'timeout') throw e
+          // Stream failure (carrier lost / host without stream support): polling
+          // below resolves the job's real state instead of guessing from the error.
         }
-        if (Date.now() - started > 15 * 60 * 1000) throw new Error('Timed out waiting for the model')
+      }
+      if (outcome) return terminal(outcome.status, outcome.result, outcome.error)
+      for (;;) {
+        if (Date.now() - started > JOB_WAIT_TIMEOUT) throw await timedOut()
+        const job = unwrap(await api().pollJob({ jobId }))
+        text = job.text || text
+        statusKey = job.statusKey || statusKey
+        if (onTick) onTick(job)
+        if (job.status !== 'running') return terminal(job.status, job.result, job.error)
         await sleep(380)
       }
     }
+
+    // Slow safety-net polling interval used only when the invalidation stream is unavailable.
+    const FALLBACK_HOME_POLL_MS = 2500
+    const FALLBACK_PREPARING_POLL_MS = 3000
 
     function pageQAs(topic, thread) {
       const id = thread || ''
@@ -208,7 +246,9 @@ window.__ModuleLoader__.load({
     // style attribute (`style="...;fill="var(--accent)""`) or a bare & in text.
     // Fold those back into valid XML so one typo does not hide the whole figure.
     function repairSvgSource(source) {
-      let out = source.replace(/&(?!(?:[a-zA-Z]+|#\d+|#x[\da-fA-F]+);)/g, '&amp;')
+      // XML only defines these five named entities; unknown ones (e.g. &nbsp;) make the
+      // XML parser fail, so escape them as literal text instead of losing the figure.
+      let out = source.replace(/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[\da-fA-F]+);)/g, '&amp;')
       for (let i = 0; i < 5; i++) {
         const next = out.replace(/(style="[^"<>]*?)="([^"<>]*?)"([^<>]*?>)/g, (m, before, value, rest) => before + ':' + value + '"' + rest)
         if (next === out) break
@@ -223,11 +263,24 @@ window.__ModuleLoader__.load({
       if (!doc) doc = parseSvgDocument(repairSvgSource(raw))
       if (!doc) return ''
       const svg = doc.documentElement
-      const banned = new Set(['script', 'style', 'foreignObject', 'image', 'a', 'iframe', 'object', 'embed', 'audio', 'video', 'link'])
+      // Local names are compared lower-cased: XML keeps source casing, and HTML
+      // re-parsing of dangerouslySetInnerHTML is case-insensitive.
+      const banned = new Set([
+        'script', 'style', 'foreignobject', 'image', 'a', 'iframe', 'object', 'embed',
+        'audio', 'video', 'link', 'meta', 'base', 'form', 'input', 'button', 'textarea',
+        'select', 'option', 'template', 'portal', 'frame', 'frameset', 'applet',
+      ])
+      const bannedAttrs = new Set([
+        'src', 'srcset', 'srcdoc', 'formaction', 'action', 'background', 'poster', 'dynsrc', 'lowsrc', 'ping',
+      ])
       const prefix = 'vl' + (++svgSeq) + '-'
       const idMap = new Map()
-      for (const el of [...svg.querySelectorAll('[id]')]) {
+      // Include the root <svg> itself: querySelectorAll('*') never matches documentElement.
+      const all = [svg, ...svg.querySelectorAll('*')]
+      for (const el of all) {
+        if (!el.hasAttribute('id')) continue
         const old = el.getAttribute('id')
+        if (!old) continue
         const next = prefix + old
         idMap.set(old, next)
         el.setAttribute('id', next)
@@ -238,16 +291,20 @@ window.__ModuleLoader__.load({
         next = next.replace(/^#([^\s]+)$/, (m, id) => (idMap.has(id) ? `#${idMap.get(id)}` : m))
         return next
       }
-      for (const el of [...svg.querySelectorAll('*')]) {
-        const tag = el.localName
+      for (const el of all) {
+        if (el !== svg && el.namespaceURI !== 'http://www.w3.org/2000/svg' && el.namespaceURI !== 'http://www.w3.org/1999/xlink') {
+          el.remove()
+          continue
+        }
+        const tag = String(el.localName || '').toLowerCase()
         if (banned.has(tag)) {
           el.remove()
           continue
         }
         for (const attr of [...el.attributes]) {
           const name = attr.name.toLowerCase()
-          const value = attr.value
-          if (name.startsWith('on')) {
+          const value = String(attr.value ?? '')
+          if (name.startsWith('on') || bannedAttrs.has(name)) {
             el.removeAttribute(attr.name)
             continue
           }
@@ -255,11 +312,15 @@ window.__ModuleLoader__.load({
             el.removeAttribute(attr.name)
             continue
           }
-          if (name === 'src' || name === 'srcset') {
+          if (/javascript\s*:/i.test(value) || /data\s*:/i.test(value)) {
             el.removeAttribute(attr.name)
             continue
           }
           if (/url\(\s*['"]?(?!#)/i.test(value)) {
+            el.removeAttribute(attr.name)
+            continue
+          }
+          if (/expression\s*\(/i.test(value)) {
             el.removeAttribute(attr.name)
             continue
           }
@@ -730,13 +791,37 @@ window.__ModuleLoader__.load({
       )
     }
 
+    class VlErrorBoundary extends React.Component {
+      constructor(props) {
+        super(props)
+        this.state = { error: null }
+      }
+      static getDerivedStateFromError(error) {
+        return { error }
+      }
+      componentDidCatch(error) {
+        try { console.error('[vibe-learning] render failed', error) } catch { /* ignore */ }
+      }
+      render() {
+        if (this.state.error) {
+          const tt = this.props.t || tr
+          return h('div', { className: 'vl-error vl-crash' },
+            h('span', null, tt('common.crash')),
+            h('button', { type: 'button', className: 'vl-btn small', onClick: () => this.setState({ error: null }) }, tt('common.retry')),
+          )
+        }
+        return this.props.children
+      }
+    }
+
     function ViewBlock({ block, onOpenFile, keepable, onKeep, stepKey }) {
+      // Hooks must run unconditionally for every block kind.
+      const drawSafe = useMemo(() => (block && block.kind === 'draw' ? sanitizeSvg(block.svg) : ''), [block && block.kind, block && block.svg])
       if (block.kind === 'draw') {
-        const safe = useMemo(() => sanitizeSvg(block.svg), [block.svg])
         const kept = !!block.kept
         return h('div', { className: 'vl-view vl-figure-host' },
           block.title ? h('div', { className: 'vl-view-title' }, block.title) : null,
-          h('div', { className: 'vl-svg-wrap', dangerouslySetInnerHTML: { __html: safe } }),
+          h('div', { className: 'vl-svg-wrap', dangerouslySetInnerHTML: { __html: drawSafe } }),
           keepable ? h('button', { type: 'button', className: cls('vl-keep-btn', kept && 'on'), onClick: onKeep }, kept ? '★' : '☆') : null,
         )
       }
@@ -751,11 +836,13 @@ window.__ModuleLoader__.load({
       return arr(blocks).map((block, i) => {
         if (!block) return null
         if (block.t === 'text') return h('div', { key: i, className: 'vl-md' }, renderMarkdown(block.md, 'b' + i))
-        if (block.t === 'view') return h(ViewBlock, {
-          key: i, block, onOpenFile,
-          keepable, onKeep: () => onKeep(i),
-          stepKey: stepKey ? stepKey + ':' + i : '',
-        })
+        if (block.t === 'view') return h(VlErrorBoundary, { key: i, t: tr },
+          h(ViewBlock, {
+            block, onOpenFile,
+            keepable, onKeep: () => onKeep(i),
+            stepKey: stepKey ? stepKey + ':' + i : '',
+          }),
+        )
         if (block.t === 'saved') {
           const name = String(block.path || '').replace(/^\.?\/?files\//, '')
           return h('button', { key: i, type: 'button', className: 'vl-saved-btn', onClick: () => onOpenFile(name) },
@@ -1238,7 +1325,8 @@ window.__ModuleLoader__.load({
           const out = await waitForJob(deps.api, res.jobId, (job) => { if (job.statusKey) setStatusKey(job.statusKey) })
           setResults(out.results)
           setQuiz(out.quiz)
-          onToast(t('topic.quizSubmitted'))
+          const allCorrect = arr(out.results).length > 0 && arr(out.results).every((r) => r.correct === true)
+          onToast(allCorrect ? t('topic.quizNoWrong') : t('topic.quizSubmitted'))
           await onRefresh()
         } catch (e) {
           setError(e?.message || t('common.failed'))
@@ -1282,6 +1370,7 @@ window.__ModuleLoader__.load({
                 h('b', null, result.correct ? t('topic.correct') : t('topic.incorrect')),
                 ' ', result.feedback || '',
                 !result.correct && q.kind === 'short' ? h('div', { className: 'vl-small vl-muted' }, t('topic.modelAnswer') + ': ' + q.answer) : null,
+                !result.correct && q.kind === 'choice' ? h('div', { className: 'vl-small vl-muted' }, t('topic.correctAnswer') + ': ' + (arr(q.choices).find((c) => c.id === q.answer)?.text || q.answer)) : null,
               ) : null,
             )
           }),
@@ -1307,7 +1396,7 @@ window.__ModuleLoader__.load({
         }
         return list
       }, [topic, qa.id, draftAnchor])
-      const hasReview = Object.values(topic.reviewItems || {}).some((item) => item && item.kind === 'answer' && item.qaId === qa.id)
+      const hasReview = Object.values(topic.reviewItems || {}).some((item) => item && item.kind === 'answer' && item.qaId === qa.id && item.active !== false)
 
       useEffect(() => {
         const qEl = qRef.current
@@ -1403,6 +1492,8 @@ window.__ModuleLoader__.load({
       const [folders, setFolders] = useState(arr(topic.permission?.folders))
       const [folderInput, setFolderInput] = useState('')
       const [busy, setBusy] = useState('')
+      const modelKey = [topic.model?.provider || '', topic.model?.model || '', topic.model?.reasoningEffort || ''].join('\u0000')
+      const permKey = [topic.permission?.mode || '', JSON.stringify(arr(topic.permission?.folders))].join('\u0000')
 
       useEffect(() => {
         setProvider(topic.model?.provider || '')
@@ -1410,7 +1501,9 @@ window.__ModuleLoader__.load({
         setEffort(topic.model?.reasoningEffort || '')
         setMode(topic.permission?.mode || 'project')
         setFolders(arr(topic.permission?.folders))
-      }, [topic.id, topic.model, topic.permission])
+        // Depend on primitive keys, not object identity: a background refreshTopic
+        // returns new objects and must not wipe the learner's unsaved edits.
+      }, [topic.id, modelKey, permKey])
 
       useEffect(() => {
         let alive = true
@@ -1835,6 +1928,11 @@ window.__ModuleLoader__.load({
       const pendingRef = useRef(pending)
       pendingRef.current = pending
       const initialAskRef = useRef(false)
+      // Monotonic request generation: a slow getTopic response from before a newer
+      // refresh (or from a previous topic) can never overwrite fresher state.
+      const refreshSeq = useRef(0)
+      const activeTopicRef = useRef(topicId)
+      activeTopicRef.current = topicId
 
       const showToast = useCallback((message) => {
         setToast(message)
@@ -1843,25 +1941,29 @@ window.__ModuleLoader__.load({
       }, [])
 
       const refreshTopic = useCallback(async () => {
+        const seq = ++refreshSeq.current
         try {
           const res = await deps.call('getTopic', { topicId })
+          if (seq !== refreshSeq.current || activeTopicRef.current !== topicId) return
           setTopic(res.topic)
           setError('')
         } catch (e) {
+          if (seq !== refreshSeq.current || activeTopicRef.current !== topicId) return
           setError(e?.message || t('common.loadFailed'))
         }
       }, [deps, topicId, t])
 
       useEffect(() => {
         let alive = true
+        const seq = ++refreshSeq.current
         setLoading(true)
         deps.call('getTopic', { topicId }).then((res) => {
-          if (!alive) return
+          if (!alive || seq !== refreshSeq.current || activeTopicRef.current !== topicId) return
           setTopic(res.topic)
           setError('')
           setLoading(false)
         }).catch((e) => {
-          if (!alive) return
+          if (!alive || seq !== refreshSeq.current) return
           setError(e?.message || t('common.loadFailed'))
           setLoading(false)
         })
@@ -1877,15 +1979,25 @@ window.__ModuleLoader__.load({
         setToolbar(null)
       }, [topicId, initialPage, initialFocus])
 
+      // Host invalidation push: refresh this topic when a change event names it (or
+      // is a global home change such as /learn opening a topic).
       useEffect(() => {
-        if (!topic?.preparing) return
-        const timer = window.setInterval(() => { refreshTopic() }, 2000)
+        if (typeof deps.subscribeTopic !== 'function') return undefined
+        return deps.subscribeTopic((changedTopicId) => {
+          if (!changedTopicId || changedTopicId === topicId) refreshTopic()
+        })
+      }, [deps, topicId, refreshTopic])
+
+      useEffect(() => {
+        if (!topic?.preparing || deps.hasChangeStream) return
+        const timer = window.setInterval(() => { refreshTopic() }, FALLBACK_PREPARING_POLL_MS)
         return () => window.clearInterval(timer)
-      }, [topic?.preparing, refreshTopic])
+      }, [topic?.preparing, refreshTopic, deps.hasChangeStream])
 
       useEffect(() => {
         setToolbar(null)
-        if (mainRef.current) mainRef.current.scrollTop = 0
+        const root = mainRef.current?.closest?.('.vl-root')
+        if (root) root.scrollTop = 0
       }, [page])
 
       const retellFor = useCallback((thread) => {
@@ -1980,12 +2092,13 @@ window.__ModuleLoader__.load({
         if (!question || pendingRef.current) return
         const thread = opts.thread != null ? opts.thread : pageRef.current
         if (thread === '~r') return
-        const anchor = opts.anchor || null
+        // A draft note's passage lives in local state until its first QA is saved;
+        // fall back to it so a first ask (or a retry) still carries the anchor.
+        const anchor = opts.anchor || anchorFor(thread) || null
         const retell = opts.retell || retellFor(thread) || null
         setToolbar(null)
         setError('')
         if (!opts.fromCard) setInput('')
-        if (retell && retellDraft && retellDraft.thread === thread) setRetellDraft(null)
         if (!opts.fromCard && opts.thread && opts.thread !== pageRef.current) navigateTo(thread)
         const initial = { question, thread, anchor, retell, jobId: '', text: '', statusKey: 'thinking' }
         setPending(initial)
@@ -1996,8 +2109,11 @@ window.__ModuleLoader__.load({
             setPending((prev) => prev ? { ...prev, text: job.text || '', statusKey: job.statusKey || prev.statusKey } : prev)
           })
           setPending(null)
+          // Only clear drafts after the QA is durably saved; on failure/cancel the
+          // draft (anchor / retell) survives so retrying cannot create an orphan page.
+          setDraft((prev) => (prev && prev.thread === thread ? null : prev))
+          setRetellDraft((prev) => (prev && prev.thread === thread ? null : prev))
           await refreshTopic()
-          if (opts.fromCard) setDraft(null)
           deps.refreshHome()
           if (!opts.fromCard && out?.qaId) setFocusQa(out.qaId)
         } catch (e) {
@@ -2010,7 +2126,7 @@ window.__ModuleLoader__.load({
           }
           showToast(cancelled ? t('common.cancelled') : (e?.message || t('common.jobFailed')))
         }
-      }, [deps, topicId, retellFor, retellDraft, navigateTo, refreshTopic, showToast, t])
+      }, [deps, topicId, retellFor, anchorFor, navigateTo, refreshTopic, showToast, t])
 
       // The sentence typed on the home page is the topic's first question: ask it
       // right away (the original vibe-learning opens /?ask= and answers it too).
@@ -2372,6 +2488,8 @@ window.__ModuleLoader__.load({
 
     function ReviewView({ deps, t, store }) {
       const [data, setData] = useState(null)
+      const [pausedData, setPausedData] = useState(null)
+      const [showPaused, setShowPaused] = useState(false)
       const [index, setIndex] = useState(0)
       const [revealed, setRevealed] = useState(false)
       const [loading, setLoading] = useState(true)
@@ -2387,8 +2505,12 @@ window.__ModuleLoader__.load({
         setIndex(0)
         setRevealed(false)
         try {
-          const res = await deps.call('listDue', { limit: 5 })
+          const [res, paused] = await Promise.all([
+            deps.call('listDue', { limit: 5 }),
+            deps.call('listDue', { limit: 50, paused: true }).catch(() => null),
+          ])
           setData(res)
+          if (paused) setPausedData(paused)
         } catch (e) {
           setError(e?.message || t('review.loadFailed'))
         }
@@ -2400,12 +2522,16 @@ window.__ModuleLoader__.load({
       const items = arr(data?.items)
       const item = items[index] || null
       const answerQA = item?.kind === 'answer' ? data?.qas?.[item.qaId] : null
+      const pausedItems = arr(pausedData?.items)
+      const pausedCount = pausedData?.pausedCount ?? pausedItems.length
 
       const rate = async (rating) => {
         if (!item || ratingBusy) return
         setRatingBusy(true)
         try {
-          await deps.call('rateReview', { itemId: item.id, rating })
+          // expectedDueAt makes rating idempotent: a duplicate click or a retried
+          // request for an item already advanced will not schedule it twice.
+          await deps.call('rateReview', { itemId: item.id, rating, expectedDueAt: item.dueAt })
           deps.refreshHome()
           if (index + 1 < items.length) {
             setIndex(index + 1)
@@ -2415,6 +2541,34 @@ window.__ModuleLoader__.load({
             await load()
             setDone(true)
           }
+        } catch (e) {
+          setError(e?.message || t('common.failed'))
+        }
+        setRatingBusy(false)
+      }
+
+      const pauseCurrent = async () => {
+        if (!item || ratingBusy) return
+        setRatingBusy(true)
+        setError('')
+        try {
+          await deps.call('setReviewActive', { itemId: item.id, active: false })
+          deps.refreshHome()
+          await load()
+        } catch (e) {
+          setError(e?.message || t('common.failed'))
+        }
+        setRatingBusy(false)
+      }
+
+      const resumeItem = async (itemId) => {
+        if (ratingBusy) return
+        setRatingBusy(true)
+        setError('')
+        try {
+          await deps.call('setReviewActive', { itemId, active: true })
+          deps.refreshHome()
+          await load()
         } catch (e) {
           setError(e?.message || t('common.failed'))
         }
@@ -2437,30 +2591,46 @@ window.__ModuleLoader__.load({
         h('div', { className: 'vl-topic-topbar' },
           h('button', { type: 'button', className: 'vl-btn ghost', onClick: () => store.set({ route: { kind: 'home' } }) }, '← ' + t('nav')),
           h('div', { className: 'vl-topic-title' }, t('review.title')),
+          h('button', { type: 'button', className: 'vl-btn small', onClick: () => { setShowPaused((v) => !v); setRevealed(false) } },
+            showPaused ? t('review.hidePaused') : t('review.showPaused') + (pausedCount ? ' (' + pausedCount + ')' : '')),
           h('button', { type: 'button', className: 'vl-btn small', onClick: load }, t('common.retry')),
         ),
         error ? h('div', { className: 'vl-banner error' }, error) : null,
         loading ? h('p', { className: 'vl-status' }, t('common.loading')) : null,
-        done && !items.length ? h('div', { className: 'vl-review-card' },
+        showPaused ? h('div', { className: 'vl-review-card' },
+          pausedItems.length
+            ? h(Fragment, null,
+                h('p', { className: 'vl-small vl-muted' }, t('review.pausedHint')),
+                pausedItems.map((p) => h('div', { key: p.id, className: 'vl-row', style: { padding: '8px 0', borderBottom: '1px solid var(--vl-border)' } },
+                  h('span', { className: 'vl-grow' }, p.prompt),
+                  h('button', { type: 'button', className: 'vl-btn small', disabled: ratingBusy, onClick: () => resumeItem(p.id) }, t('review.resume')),
+                )),
+              )
+            : h('p', { className: 'vl-md-p' }, t('review.noPaused')),
+        ) : null,
+        !showPaused && done && !items.length ? h('div', { className: 'vl-review-card' },
           h('p', { className: 'vl-md-p' }, t('review.done')),
           h('p', { className: 'vl-small vl-muted' }, t('review.nothingDue')),
           h('button', { type: 'button', className: 'vl-btn primary', onClick: () => store.set({ route: { kind: 'home' } }) }, t('review.back')),
         ) : null,
-        done && items.length ? h('div', { className: 'vl-review-card' },
+        !showPaused && done && items.length ? h('div', { className: 'vl-review-card' },
           h('p', { className: 'vl-md-p' }, t('review.done')),
           h('button', { type: 'button', className: 'vl-btn primary', onClick: load }, t('review.nextBatch')),
         ) : null,
-        !done && !item ? h('div', { className: 'vl-review-card' },
+        !showPaused && !done && !item ? h('div', { className: 'vl-review-card' },
           h('p', { className: 'vl-md-p' }, t('review.nothingDue')),
           h('button', { type: 'button', className: 'vl-btn primary', onClick: () => store.set({ route: { kind: 'home' } }) }, t('review.back')),
         ) : null,
-        !done && item ? h('div', { className: 'vl-review-card' },
+        !showPaused && !done && item ? h('div', { className: 'vl-review-card' },
           h('div', { className: 'vl-row' },
             h('span', { className: 'vl-small vl-muted vl-grow' }, t('review.source', { title: item.topicTitle })),
             h('span', { className: 'vl-small vl-muted' }, t('review.progress', { n: index + 1 })),
           ),
           h('div', { className: 'vl-review-q' }, item.prompt),
           !revealed ? h('div', null,
+            item.kind === 'question' && arr(item.choices).length
+              ? h('ul', { className: 'vl-review-choices' }, arr(item.choices).map((c) => h('li', { key: c.id }, c.text)))
+              : null,
             h('p', { className: 'vl-small vl-muted' }, t('review.answerHint')),
             h('button', { type: 'button', className: 'vl-btn primary', onClick: () => setRevealed(true) }, t('review.showAnswer')),
           ) : h('div', null,
@@ -2482,6 +2652,10 @@ window.__ModuleLoader__.load({
               h('button', { type: 'button', className: 'vl-btn', disabled: ratingBusy, onClick: () => rate('hard') }, t('review.hard')),
               h('button', { type: 'button', className: 'vl-btn primary', disabled: ratingBusy, onClick: () => rate('good') }, t('review.good')),
             ),
+          ),
+          h('div', { className: 'vl-row', style: { marginTop: 12 } },
+            h('span', { className: 'vl-grow' }),
+            h('button', { type: 'button', className: 'vl-btn small ghost', disabled: ratingBusy, onClick: pauseCurrent }, t('review.pause')),
           ),
         ) : null,
         fileModal ? h('div', { className: 'vl-modal-mask', onClick: () => setFileModal(null) },
@@ -2538,7 +2712,9 @@ window.__ModuleLoader__.load({
         })
       } else if (route.kind === 'review') content = h(ReviewView, { deps, t, store })
       else content = h(HomeView, { deps, t, snap, store })
-      return h('div', { className: 'vl-root' }, content)
+      return h('div', { className: 'vl-root' },
+        h(VlErrorBoundary, { key: (route.kind || 'home') + ':' + (route.topicId || ''), t }, content),
+      )
     }
 
     function createUiStore() {
@@ -2570,7 +2746,7 @@ window.__ModuleLoader__.load({
 
       const store = createUiStore()
       window.__vlStore = store
-      const unmountRemote = await ctx.remote.$mount(createRemoteContribution())
+      const unmountRemote = await ctx.remote.$mount(createClientRemoteContribution())
       const ui = ctx.inject([`remote.${REMOTE_NAMESPACE}`, 'remote.models', 'slots', 'locale', 'layout'], (child) => {
         const api = () => child.remote[REMOTE_NAMESPACE]
         const modelsApi = () => child.remote.models
@@ -2579,9 +2755,20 @@ window.__ModuleLoader__.load({
           if (typeof fn !== 'function') throw new Error('Learning service is not ready')
           return unwrap(await fn(input))
         }
+        const topicListeners = new Set()
+        const subscribeTopic = (fn) => {
+          topicListeners.add(fn)
+          return () => { topicListeners.delete(fn) }
+        }
+        const notifyTopic = (topicId) => {
+          for (const fn of [...topicListeners]) {
+            try { fn(topicId || '') } catch { /* ignore listener errors */ }
+          }
+        }
         let refreshing = false
+        let refreshQueued = false
         const refreshHome = async () => {
-          if (refreshing) return
+          if (refreshing) { refreshQueued = true; return }
           refreshing = true
           try {
             const data = await call('home')
@@ -2594,22 +2781,31 @@ window.__ModuleLoader__.load({
                 ? { kind: 'topic', topicId: pending.topicId, page: '', focusQa: '', ask: pending.ask || '' }
                 : { kind: 'home' }
               try { child.layout?.selectPanel?.('vibe-learning') } catch { /* panel not registered yet */ }
+              // Consume once on the Host so a later page refresh does not reopen the old topic.
+              try { await call('consumeOpen', { seq: pending.seq }) } catch { /* older host without consumeOpen */ }
             }
             store.set(patch)
           } catch {
             /* keep the previous snapshot while the host is temporarily unavailable */
           } finally {
             refreshing = false
+            if (refreshQueued) {
+              refreshQueued = false
+              refreshHome()
+            }
           }
         }
         const ws = child.get?.('uiWorkspace')
         const pickDirectory = ws && typeof ws.pickDirectory === 'function' ? () => ws.pickDirectory() : undefined
+        const hasChangeStream = typeof api()?.watchChanges === 'function'
         const deps = {
           api,
           modelsApi,
           call,
           refreshHome,
           pickDirectory,
+          subscribeTopic,
+          hasChangeStream,
         }
         const offPanel = child.slots.inject('main', () => child.slots.register({
           name: 'main',
@@ -2630,9 +2826,50 @@ window.__ModuleLoader__.load({
           locale: NS,
         }, SidebarDot))
         refreshHome()
-        const timer = window.setInterval(() => { refreshHome() }, 2500)
+        let alive = true
+        let changeHandle = null
+        let fallbackTimer = 0
+        if (hasChangeStream) {
+          // Invalidation push stream (Typert mode:'stream'): the Host emits tiny
+          // { scope, topicId, seq } tokens after every mutation; the client re-reads
+          // via home()/getTopic(). Disconnecting the stream never cancels a job.
+          ;(async () => {
+            let since = null
+            let failures = 0
+            while (alive) {
+              try {
+                changeHandle = api().watchChanges(since == null ? {} : { since })
+                for await (const frame of changeHandle) {
+                  if (!alive) { try { changeHandle?.dispose?.() } catch { /* ignore */ } break }
+                  if (!frame || typeof frame !== 'object') continue
+                  if (frame.type === 'hello') {
+                    since = frame.seq
+                    failures = 0
+                    if (frame.reset) refreshHome()
+                  } else if (frame.type === 'change') {
+                    since = frame.seq
+                    if (frame.scope === 'home') refreshHome()
+                    notifyTopic(frame.topicId || '')
+                  }
+                }
+              } catch {
+                // carrier lost or host restarted: back off and reconnect from `since`
+              }
+              if (!alive) break
+              failures++
+              if (failures >= 3) { try { await refreshHome() } catch { /* ignore */ } }
+              await sleep(Math.min(8000, 800 * failures))
+            }
+          })().catch(() => { /* stream loop ended */ })
+        } else {
+          // Older host without stream support: keep the original 2.5s polling.
+          fallbackTimer = window.setInterval(() => { refreshHome() }, FALLBACK_HOME_POLL_MS)
+        }
         return () => {
-          window.clearInterval(timer)
+          alive = false
+          if (fallbackTimer) window.clearInterval(fallbackTimer)
+          try { changeHandle?.dispose?.() } catch { /* ignore */ }
+          topicListeners.clear()
           offTrail()
           offRow()
           offPanel()

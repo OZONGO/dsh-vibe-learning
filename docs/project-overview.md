@@ -2,7 +2,7 @@
 
 > 本文面向第一次接触这个仓库的开发者：它是什么、用户怎么用、数据放在哪里、哪些事不做，以及仓库各目录的职责。
 > 实现细节见 [架构与数据流](./architecture.md)，客户端组件与接口契约见 [组件相关](./component-api.md)，构建、测试和回归见 [开发方式、命令和回归清单](./development.md)。
-> 对应版本：`0.2.0`（见 [package.json](../package.json)）。
+> 对应版本：`0.2.2`（见 [package.json](../package.json)）。
 
 ## 1. 这是什么
 
@@ -15,7 +15,7 @@
 | 项目 | 值 |
 | --- | --- |
 | npm 包名 | `@ozongo/dsh-vibe-learning` |
-| 当前版本 | `0.2.0` |
+| 当前版本 | `0.2.2` |
 | 许可 | MIT（见 [LICENSE](../LICENSE)） |
 | 来源 | 移植自 [Tasihi89/vibe-learning](https://github.com/Tasihi89/vibe-learning)（MIT），原版权归 Tasihi89 所有 |
 | 运行环境 | DeepSeek Harness `^0.3.0-rc.1` |
@@ -42,7 +42,7 @@
 首页「想学什么？」写一句话（或在任意对话里 /learn 一句话）
         │
         ▼
-createTopic ──► 后台 prepare：标题 / 范围 / 底稿 / 来源 / starter 问题
+createTopic ──► 后台 prepare：标题 / 范围 / 底稿 / 来源（不再要求 starter 问题）
         │
         ▼
 这句话就是第一个问题，立刻 ask：文字 + 图（draw / steps / compare / instance / formula）
@@ -54,16 +54,17 @@ createTopic ──► 后台 prepare：标题 / 范围 / 底稿 / 来源 / start
         └──「加入复习」→ 把一条回答加入复习
         │
         ▼
-首页「今天回来看看」→ 开始复习 → 显示答案 → 忘记 / 模糊 / 记得
+首页「今天回来看看」→ 开始复习 → 显示答案 → 忘记 / 模糊 / 记得（FSRS-6 排期；可暂停 / 恢复）
 ```
 
 几个关键点：
 
-- **一句话开一个主题。** 你写的那句话就是第一个问题，会立刻显示并开始回答；标题、范围、底稿、来源、starter 由另一个后台任务同时准备，写好后页面上的标题自动换掉，不用刷新。
+- **一句话开一个主题。** 你写的那句话就是第一个问题，会立刻显示并开始回答；标题、范围、底稿、来源由另一个后台任务同时准备，写好后页面上的标题自动换掉，不用刷新（`topic.starters` 只在旧数据或模型仍返回时才有；`topic-spec.md` 已不再要求）。
+- **准备状态只在内存里。** `preparing` 不落盘：服务用内存计数统计运行中的 `prepare` job，`getTopic` / `home` 等返回时现算；DSH 重启后不会永久停在「正在准备」。
 - **每个回答都要画图。** 图是模型的外化：`draw` 是一张图；讲的是有先后的事就用 `steps`，一页一个变化（`data-step` / `data-say`）；另外还有 `compare`、`instance`、`formula` 三种现成格式。回答格式的完整说明在 [prompts/answer-spec.md](../prompts/answer-spec.md)。
-- **笔记是一页。** `thread` 相同的一串问答组成一页；第一问带 `anchor`（从哪个回答的哪一段长出来）或 `retell`（复述哪个回答）的，就是备注页 / 复述页。备注页里还能再选文字继续问，所以备注可以一层层嵌套。
-- **没有记忆的模型 + 每次重新拼上下文。** 每次 `ask` 都新建一个隐藏子 agent，把学习者、主题、底稿、回答格式、这一页的来路、最近 5 个问答和这次的问题拼成一条提示词；回答是 JSON 行，边流边解析。
-- **复习是轻量的。** 没有统计看板、没有连续打卡；一轮最多 5 条到期项，只有「忘记 / 模糊 / 记得」三档。
+- **笔记是一页。** `thread` 相同的一串问答组成一页；第一问带 `anchor`（从哪个回答的哪一段长出来）或 `retell`（复述哪个回答）的，就是备注页 / 复述页。首问和失败后的重试都会带草稿里的 `anchor`；同一个 thread 只有第一条带 `anchor` / `retell`。备注页里还能再选文字继续问，所以备注可以一层层嵌套。
+- **没有记忆的模型 + 每次重新拼上下文。** 每次 `ask` 都新建一个隐藏子 agent，把学习者、主题、底稿、回答格式、这一页的来路、最近 5 个问答和这次的问题拼成一条提示词；回答是 JSON 行，边流边解析。隐藏子 agent 用内存 `ArraySessionData`，不写 `<DSH_HOME>/sessions/` 下的会话日志（旧版本遗留日志见 §6.1）。
+- **复习是轻量的。** 没有统计看板、没有连续打卡；一轮最多 5 条到期项（评完可「再来几道」继续），只有「忘记 / 模糊 / 记得」三档，排期由 FSRS-6 计算；当前卡片可暂停，暂停的条目可在「已暂停的复习」里恢复。
 
 ## 3. 功能清单
 
@@ -71,13 +72,14 @@ createTopic ──► 后台 prepare：标题 / 范围 / 底稿 / 来源 / start
 | --- | --- | --- | --- |
 | 新主题 + 立即回答 | 首页输入框 / 随机 3 道示例题目 / `/learn 一句话` | 建主题、带默认设置、起 `prepare` 任务，同时立刻问第一句 | `topic.json`、`pendingOpen` |
 | 首页示例题目 | 首页输入框下（有主题也显示） | 100 道池每次进入 / 刷新随机抽 3 道；点击只填入输入框，不发送 | `home.starter.0–99` |
-| 后台准备 | 新建主题时自动 | 生成 `title`、`scope`、`brief`、`sources`、`starters` | 同上 |
+| 后台准备 | 新建主题时自动 | 生成 `title`、`scope`、`brief`、`sources`（不再要求 `starters`；旧数据 / 模型多给的仍兼容） | 同上 |
 | 图文讲解 | 主题页输入框 | `text` 块 + `view` 块：`draw`、`steps`、`compare`、`instance`、`formula` | `qas[].blocks` |
 | 问这段（备注） | 选中回答文字 → 工具条「问这段」 | 右侧卡片对齐引用的段落，可继续追问；点开成整页；可嵌套 | `thread`、`anchor` |
 | 标记 | 选中文字 → 工具条「标记」 | 回答里是 `marks`，问题里是 `qmarks`；可取消，重叠会合并 | `marks` / `qmarks` |
-| 复述 | 回答下「复述」 | 用自己的话讲；得到对比图；★ 收进首页「思维模型」 | `retell`、`blocks[].kept` |
+| 复述 | 回答下「复述」 | 用自己的话讲；得到对比图；★ 收进首页「思维模型」（`kept` 只能由学习者点 ★ 写，模型不能写） | `retell`、`blocks[].kept` |
 | 自测 | 回答下「自测」 | 2–4 道题，逐题反馈；错题自动进复习 | `quizzes`、`reviewItems` |
-| 间隔复习 | 首页「今天回来看看」/ 回答下「加入复习」 | 每轮最多取 5 条到期项（`listDue` 的 limit）；忘记 / 模糊 / 记得 三档评价 | `reviewItems` |
+| 间隔复习 | 首页「今天回来看看」/ 回答下「加入复习」 | 每轮最多取 5 条到期项（`listDue` 的 limit）；FSRS-6 排期；忘记 / 模糊 / 记得 三档评价 | `reviewItems`、`reviewItems[].fsrs` |
+| 暂停 / 恢复复习 | 复习页「暂停」/ 顶栏「已暂停的复习」→「恢复」 | 暂停后到期也不提醒；`active: false`；列表按 `updatedAt` 降序 | `reviewItems[].active` |
 | 地图 | 主题页顶栏「地图」 | 一页一块，按层级从左到右；问题行、标记、备注都能点 | 由 `topic` 现算 |
 | 资料 | 主题页顶栏「资料」 | 列出 `files/`，点击预览（Markdown 渲染，其它按纯文本） | `topics/<id>/files/` |
 | 设置 | 首页右上角「设置」；主题页「设置」 | 首页设新主题默认模型 / 默认权限；主题里单独覆盖 | `settings.json`、`topic.model`、`topic.permission` |
@@ -118,13 +120,14 @@ createTopic ──► 后台 prepare：标题 / 范围 / 底稿 / 来源 / start
 | 锚点（anchor） | 备注的第一问引用的原文：`{ qa, start, end, text }` | `qas[].anchor` |
 | 标记（mark / qmark） | 高亮范围 `{ start, end, text }`；回答里叫 `marks`，问题里叫 `qmarks` | `qas[].marks` / `qas[].qmarks` |
 | 复述（retell） | 一页复述的第一问：`{ qa }` 指向被复述的回答 | `qas[].retell` |
-| 思维模型（kept） | 复述页里被 ★ 收进首页的 `draw` 块：`blocks[].kept` 是收进时间 | `home().models` |
+| 思维模型（kept） | 复述页里被 ★ 收进首页的 `draw` 块：`blocks[].kept` 是收进时间。只能由学习者点 ★ 通过 `updateQA` 写；模型输出里的 `kept` 会被白名单剥离 | `home().models` |
 | 自测（quiz） | 针对一条回答生成的 2–4 道题及批改结果 | `topic.quizzes[quizId]`，id 形如 `z...` |
-| 复习项（reviewItem） | 一条到期要复习的东西：`kind` 是 `answer` 或 `question` | `topic.reviewItems[itemId]`，id 形如 `r...` |
-| 准备中（preparing） | 后台 `prepare` 任务还在跑 | `topic.preparing`、`topic.prepError` |
-| 作业（job） | Host 内存里的一次异步模型调用：`prepare` / `ask` / `self-test` / `grade` | `service.jobs`，id 形如 `j...`，不落盘 |
-| 隐藏子 agent | 每次模型调用临时创建的 DSH 子 agent，用完即弃 | 内存（`ctx.agents.create`） |
-| `pendingOpen` | Host 内存里「打开这个主题 / 面板」的一次性请求 | `home().pendingOpen`，客户端按 `seq` 去重 |
+| 复习项（reviewItem） | 一条到期要复习的东西：`kind` 是 `answer` 或 `question`；`fsrs` 存 FSRS-6 记忆状态，`active: false` 表示暂停 | `topic.reviewItems[itemId]`，id 形如 `r...` |
+| FSRS-6 | 复习排期内核（`src/shared/fsrs.js`）：根据三档评分更新稳定性、难度、状态与下次到期 | `reviewItems[].fsrs` |
+| 准备中（preparing） | 后台 `prepare` 任务还在跑。**不落盘**：服务内存 `prepareCounts` 现算；`topic.prepError` 仍落盘 | 内存（`prepareCounts`）、`topic.prepError` |
+| 作业（job） | Host 内存里的一次异步模型调用：`prepare` / `ask` / `self-test` / `grade`；`settleJob` 唯一终态、可取消，终态最多留 50 条 | `service.jobs`，id 形如 `j...`，不落盘 |
+| 隐藏子 agent | 每次模型调用临时创建的 DSH 子 agent，用完即弃；v0.2.2 起用内存 `ArraySessionData`，不落盘 | 内存（`ctx.agents.createFromData`；旧 Host 回退 `create`） |
+| `pendingOpen` | Host 内存里「打开这个主题 / 面板」的一次性请求；客户端消费后调 `consumeOpen`，**消费即清** | `home().pendingOpen`，客户端按 `seq` 去重 |
 | 默认设置（settings） | 新主题的默认模型、默认读取权限 | `<DSH_HOME>/data/vibe-learning/settings.json` |
 
 ## 6. 数据、权限与隐私
@@ -138,11 +141,13 @@ createTopic ──► 后台 prepare：标题 / 范围 / 底稿 / 来源 / start
 | `topics/<id>/topic.json` | 一个主题的全部数据：标题、范围、底稿、来源、问答、自测、复习项、模型、权限 |
 | `topics/<id>/files/` | 该主题的「资料」文件。**模型唯一能写的地方** |
 | `settings.json` | 首页「设置」保存的新主题默认模型与默认读取权限 |
-| `_deleted/<时间>-<id>/` | 删除的主题（整个目录挪过来；软删除，可手动找回） |
-| `_deleted/<时间>-<id>-notes.json` | 删除的备注问答副本（`{ topicId, at, qas }`） |
+| `_deleted/<时间>-<id>/` | 删除的主题（整个目录挪过来；软删除，可手动找回；同毫秒重名时加随机后缀） |
+| `_deleted/<时间>-<id>-<随机>-notes.json` | 删除的备注问答副本（`{ topicId, at, qas }`）；带随机后缀，避免同毫秒覆盖 |
 | `profile.json` | 可选，手工放：`{"learner":"学习者是谁、喜欢怎么学"}`；没有就用默认的一段 |
 
 字段级的格式见 [架构与数据流 § 数据模型](./architecture.md#5-数据模型)。
+
+**隐藏会话日志**：v0.2.2 起隐藏子 agent 使用内存会话数据，不再往 `<DSH_HOME>/sessions/` 写 `.zstd` 日志；v0.2.0 / v0.2.1（以及 Host 不支持 `createFromData` 时的回退路径）留下的历史日志位于 `<DSH_HOME>/sessions/<cwd 编码>/<sessionId>/session.v4.jsonl.zstd`。插件不自动删除，卸载也不删；需要时先完全退出 DSH，再运行 `pnpm run clean:legacy-sessions`（默认只预览，`--apply` 才删；`--dsh-home <dir>` 指定数据目录，`--help` 看用法）。
 
 ### 6.2 读取权限（每个主题单独设置）
 
@@ -154,12 +159,13 @@ createTopic ──► 后台 prepare：标题 / 范围 / 底稿 / 来源 / start
 
 - 无论哪种模式，**DSH 自己的凭据文件始终不可读**（`<DSH_HOME>` 下的 `.env*`、`.credentials.yaml` / `.yml`、`profiles/*/.env*`，以及 `credentials` / `secrets` / `tokens` / `auth` 开头的路径）。
 - `computer` 模式还屏蔽路径段 `.ssh`、`.gnupg`、`.aws`、`.azure`、`.kube`、`.docker`、`credentials`、`secrets`、`tokens`、`auth`、`cookies`，以及文件名像 `.env*`、`id_rsa*`、`*.pem`、`*.key`、`*.p12`、`*.pfx`、`*.jks`、`*.keystore`、含 `credential` / `secret` / `token` / `cookie` / `auth` 的文件。
+- 路径校验同时比较**词法路径**与 `realpath`（允许根也取 `realpath`，文件必须存在）：`project` / `folders` 下两者都要落在允许根内，`computer` 下两者都做敏感段 / 敏感文件名检查——指向外部的 symlink 不能逃出允许根，指向密钥的 symlink 也会被拦下。
 - 读取还有硬限制：单文件 ≤ 512 KiB，拒绝二进制（含 NUL 字节），超长输出截断。
 - 权限**只能由学习者在设置里改**；模型没有修改权限的工具。权限在下一次 `runAgent` 时生效（每次调用都重新读主题）。
 
 ### 6.3 写入与联网
 
-- **写入**只允许当前主题的 `files/`（`vibe_write`，且只有 `ask` 任务带这个工具）。文件名不允许 `..`，单文件 ≤ 512 KiB，`listFiles` 最多列 300 个文件，隐藏文件不列。
+- **写入**只允许当前主题的 `files/`（`vibe_write`，且只有 `ask` 任务带这个工具）。文件名不允许 `..`，单文件 ≤ 512 KiB，`listFiles` 最多列 300 个文件，隐藏文件不列。`writeFile` 用唯一临时名 + rename 的原子写，并校验 `files/` 的 `realpath` 包含关系。
 - **联网**：模型可以按需调用 DSH 现有的 `ctx.web.search` / `ctx.web.fetch`（使用你在 DSH 里配置的搜索 / 抓取提供方）。网页内容被当作不可信材料。
 - **不运行 shell 命令、不执行代码**：隐藏子 agent 只拿到 `vibe_read` / `vibe_search` / `vibe_fetch`（+ `ask` 时的 `vibe_write`）四个工具，DSH 继承来的编码工具被 `tools.restrict({ allow: [] })` 隐藏。
 
@@ -224,26 +230,31 @@ dsh plugin --profile web update @ozongo/dsh-vibe-learning
 | [package.json](../package.json) | 包元数据：入口、`exports`、`dsh.bundle` / `dsh.client`、engines、脚本 |
 | [cordis.patch.yml](../cordis.patch.yml) | DSH 的 bundle patch：插入 `id: vibe-learning`、`name: '@ozongo/dsh-vibe-learning'` 的插件行 |
 | [src/host/index.js](../src/host/index.js) | Host 入口：`name` / `inject` / `apply`，监听流、挂 remote、注册 `/learn` |
-| [src/host/service.js](../src/host/service.js) | 业务核心 `VibeLearningService`：20 个远程方法、job、子 agent 调用、复习算法 |
-| [src/host/store.js](../src/host/store.js) | `VibeStore`：`topic.json`、`settings.json`、`files/`、软删除、`pendingOpen` |
+| [src/host/service.js](../src/host/service.js) | 业务核心 `VibeLearningService`：24 个远程方法（22 unary + 2 stream）、job、子 agent 调用、FSRS 复习、变更总线 |
+| [src/host/store.js](../src/host/store.js) | `VibeStore`：`topic.json`、`settings.json`、`files/`、软删除、`pendingOpen`、原子写 |
 | [src/host/prompt.js](../src/host/prompt.js) | 提示词拼装：`buildAskPrompt` / `buildTopicPrompt` / 自测 / 批改 |
-| [src/host/agents.js](../src/host/agents.js) | 隐藏子 agent 与 4 个工具：`vibe_read` / `vibe_search` / `vibe_fetch` / `vibe_write` |
+| [src/host/agents.js](../src/host/agents.js) | 隐藏子 agent（内存会话，不落盘）与 4 个工具：`vibe_read` / `vibe_search` / `vibe_fetch` / `vibe_write` |
 | [src/host/permissions.js](../src/host/permissions.js) | 读取权限边界（`readAllowed`、`isWritableFile`） |
-| [src/host/remote.js](../src/host/remote.js) | `REMOTE_METHODS`、typert descriptor、`mountVibeLearningRemote` |
-| [src/shared/parse.js](../src/shared/parse.js) | 回答 JSON 行解析：`scan` / `repair` / `toBlocks` / `parseAnswer` / `inspectAnswer` |
+| [src/host/remote.js](../src/host/remote.js) | `REMOTE_METHODS`（22）/ `REMOTE_STREAM_METHODS`（2）/ `ALL_REMOTE_METHODS` / `REMOTE_DESCRIPTORS` / `createClientRemoteContribution` / `mountVibeLearningRemote` |
+| [src/host/session-logs.js](../src/host/session-logs.js) | 历史隐藏会话日志的只读扫描与安全清理：`isLearningHiddenSessionHeader` / `findLegacyLearningSessions` / `cleanLegacyLearningSessions` |
+| [src/shared/parse.js](../src/shared/parse.js) | 回答 JSON 行解析：`scan` / `repair` / `toBlocks` / `parseAnswer` / `answerText` / `inspectAnswer` |
+| [src/shared/fsrs.js](../src/shared/fsrs.js) | FSRS-6 排期内核（零依赖纯函数）：`FSRS_DEFAULT_OPTIONS` / `newReviewCard` / `scheduleReview` / `cardFromReviewItem` / `applyFsrsRating` |
 | [src/shared/view-schema.js](../src/shared/view-schema.js) | view kind 的单一 schema：`VIEW_SCHEMA` / `VIEW_KINDS` / `viewIssue` |
 | [src/shared/starters.js](../src/shared/starters.js) | 首页示例题目池的随机抽取：`STARTER_COUNT` / `pickStarters` |
-| [src/client/index.jsx](../src/client/index.jsx) | 客户端全部 React 组件与注册逻辑（单个大文件，约 2650 行） |
-| [src/client/dictionary.js](../src/client/dictionary.js) | 中 / 英 UI 文案（258 个 key，两种语言一一对应；含 100 道首页示例题目） |
+| [src/client/index.jsx](../src/client/index.jsx) | 客户端全部 React 组件与注册逻辑（单个大文件，约 2894 行） |
+| [src/client/dictionary.js](../src/client/dictionary.js) | 中 / 英 UI 文案（267 个 key，两种语言一一对应；含 100 道首页示例题目） |
 | [prompts/answer-spec.md](../prompts/answer-spec.md) | 回答格式（模型每次都会读到的全文） |
-| [prompts/topic-spec.md](../prompts/topic-spec.md) | 开题格式（标题 / 范围 / 底稿 / 来源 / starter） |
+| [prompts/topic-spec.md](../prompts/topic-spec.md) | 开题格式（标题 / 范围 / 底稿 / 来源；不再要求 starter） |
 | [locale/zh.json](../locale/zh.json)、[locale/en.json](../locale/en.json) | 插件在 DSH 插件页里的标题与描述 |
 | [lib/client.js](../lib/client.js) | `pnpm run build` 生成的客户端 bundle（别手改） |
 | [scripts/build-client.mjs](../scripts/build-client.mjs) | esbuild 打包脚本（`--check` 只比较） |
+| [scripts/clean-legacy-sessions.mjs](../scripts/clean-legacy-sessions.mjs) | 历史隐藏会话日志清理脚本（默认 dry-run；`--apply`、`--dsh-home`、`--help`） |
 | [scripts/bench-answers.mjs](../scripts/bench-answers.mjs)、[bench/prompts.json](../bench/prompts.json) | 答案质量 bench（dev only，不进 npm 包）：固定题 → 真 `buildAskPrompt` → 机械检查 → `report.md` |
 | [test/core.test.mjs](../test/core.test.mjs) | 8 个 Host / 纯逻辑单测 |
 | [test/client-bundle.test.mjs](../test/client-bundle.test.mjs) | 5 个 bundle、README 徽章、字典与示例题目池校验 |
-| [test/view-schema.test.mjs](../test/view-schema.test.mjs) | 8 个 view schema 与 answer-spec 同步、`inspectAnswer` 诊断校验 |
+| [test/view-schema.test.mjs](../test/view-schema.test.mjs) | 13 个 view schema 与 answer-spec 同步、`inspectAnswer` 诊断、白名单拷贝、`answerText`、截断 JSON 与严格实体校验 |
+| [test/fsrs.test.mjs](../test/fsrs.test.mjs) | 8 个 FSRS-6 黄金快照（对拍 ts-fsrs 5.4.0）、旧数据迁移、确定性与非法评分校验 |
+| [test/lifecycle.test.mjs](../test/lifecycle.test.mjs) | 15 个取消 / 终态、内存隐藏会话、anchor 提示词、watchJob / watchChanges、FSRS 暂停、`consumeOpen`、`updateQA` 白名单、preparing 自愈、历史日志扫描、descriptor 与 symlink 权限测试 |
 | `docs/` | 这四篇文档 + `screenshots/` 截图 |
 | [submission/](../submission/) | dsh-market 提交描述（`OZONGO__dsh-vibe-learning.yml`） |
 | [references/vibe-learning/](../references/vibe-learning/) | 上游原始实现，只作参考（已 gitignore，不参与构建） |
@@ -273,6 +284,7 @@ dsh plugin --profile web update @ozongo/dsh-vibe-learning
 | 0.1.4 | 客户端模块按带 scope 的包名注册（`@ozongo/dsh-vibe-learning`）；新增 bundle 校验测试 |
 | 0.1.5 | 标色选项中文化并在选项前显示色块；修复输入后发送箭头不可见（浅 / 深色主题）；主题页的设置 / 资料面板固定在顶栏下方、不随滚动消失 |
 | 0.2.0 | 答案质量 bench（`scripts/bench-answers.mjs`、`bench/prompts.json`、`inspectAnswer`，含 SVG / 文字合同检查与复述 `minDraw`）；view schema 单一来源（`src/shared/view-schema.js` 的 `VIEW_SCHEMA.fields` 生成进 `buildAskPrompt`）；被丢弃的 view 的原因带进 `ask` 的错误文案 |
+| 0.2.2 | 学习断链修复（anchor 段落 + 首问 / 重试带草稿 anchor、`[card]` / `[retell]` 标记、`vibe_write`、不再要求 starters）；任务终态与取消闭环（`settleJob` / `commitJobResult` / AbortController、`preparing` 内存态、jobs 50 上限）；安全与渲染护栏（`sanitizeSvg` / `viewIssue` 加严、白名单拷贝、严格实体、`VlErrorBoundary`、防乱序、realpath 权限、原子写）；FSRS-6 内核与复习暂停 / 恢复；Typert `watchJob` / `watchChanges` 流式 + `consumeOpen` + 隐藏子代理不落盘会话日志（含历史日志清理脚本） |
 
 ## 12. 文档地图
 

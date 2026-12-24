@@ -5,6 +5,10 @@ import { viewIssue } from './view-schema.js'
 
 export { VIEW_KINDS, VIEW_SCHEMA, viewIssue } from './view-schema.js'
 
+const isSvgString = (value) => typeof value === 'string' && /^\s*<svg[\s>]/i.test(value)
+const isObject = (value) => !!value && typeof value === 'object' && !Array.isArray(value)
+const isScalar = (value) => typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
+
 export function scan(text) {
   const objs = []
   let depth = 0
@@ -78,11 +82,74 @@ export function repair(s) {
   return null
 }
 
-// One block's accepted form, or null when toBlocks would skip it.
+function viewBlockFrom(o) {
+  const block = { t: 'view', kind: o.kind }
+  if (o.kind === 'draw') {
+    block.svg = o.svg
+    if (typeof o.title === 'string' && o.title.trim()) block.title = o.title
+    if (typeof o.alt === 'string' && o.alt.trim()) block.alt = o.alt
+    // `kept` is written only by the learner clicking ★, never by the model.
+    return block
+  }
+  if (o.kind === 'steps') {
+    block.steps = o.steps.map((step) => {
+      const clean = {}
+      if (typeof step.say === 'string' && step.say) clean.say = step.say
+      if (typeof step.md === 'string' && step.md) clean.md = step.md
+      if (typeof step.svg === 'string' && step.svg) clean.svg = step.svg
+      return clean
+    })
+    // StepsBlock switches to layered mode on `typeof block.svg === 'string'`.
+    if (isSvgString(o.svg)) block.svg = o.svg
+    if (typeof o.title === 'string' && o.title.trim()) block.title = o.title
+    if (typeof o.alt === 'string' && o.alt.trim()) block.alt = o.alt
+    return block
+  }
+  if (o.kind === 'compare') {
+    block.items = o.items.map((it) => ({ name: String(it.name) }))
+    block.rows = o.rows.map((r) => ({
+      aspect: String(r.aspect),
+      values: (Array.isArray(r.values) ? r.values : []).map((v) => (isScalar(v) ? String(v) : '')),
+    }))
+    if (typeof o.bottom === 'string' && o.bottom) block.bottom = o.bottom
+    if (typeof o.title === 'string' && o.title.trim()) block.title = o.title
+    return block
+  }
+  if (o.kind === 'instance') {
+    if (typeof o.code === 'string' && o.code.trim()) {
+      block.code = o.code
+      if (typeof o.lang === 'string' && o.lang) block.lang = o.lang
+      if (typeof o.title === 'string' && o.title.trim()) block.title = o.title
+      if (Array.isArray(o.marks)) {
+        const marks = o.marks
+          .filter((m) => isObject(m) && Number.isInteger(m.line))
+          .map((m) => ({ line: m.line, note: String(m.note ?? '') }))
+        if (marks.length) block.marks = marks
+      }
+      return block
+    }
+    block.rows = o.rows.map((r) => ({ label: String(r.label), value: String(r.value) }))
+    if (typeof o.title === 'string' && o.title.trim()) block.title = o.title
+    return block
+  }
+  // formula
+  block.tex = o.tex
+  if (typeof o.title === 'string' && o.title.trim()) block.title = o.title
+  if (typeof o.read === 'string' && o.read) block.read = o.read
+  if (Array.isArray(o.parts)) {
+    const parts = o.parts
+      .filter((p) => isObject(p))
+      .map((p) => ({ sym: String(p.sym ?? ''), means: String(p.means ?? '') }))
+    if (parts.length) block.parts = parts
+  }
+  return block
+}
+
+// One block's clean whitelist copy, or null when toBlocks would skip it.
 function blockFrom(o) {
-  if (!o || typeof o !== 'object' || Array.isArray(o)) return null
+  if (!isObject(o)) return null
   if (o.t === 'text' && typeof o.md === 'string' && o.md.trim()) return { t: 'text', md: o.md }
-  if (o.t === 'view' && !viewIssue(o)) return o
+  if (o.t === 'view' && !viewIssue(o)) return viewBlockFrom(o)
   if (o.t === 'saved' && typeof o.path === 'string' && o.path.trim()) {
     return { t: 'saved', path: String(o.path), note: String(o.note || '') }
   }
@@ -110,9 +177,54 @@ function blockReason(o) {
   return 'unknown block type: ' + JSON.stringify(o.t)
 }
 
+// Unclosed protocol JSON such as `{"t":"view","kind":"draw","svg":"<svg` must not
+// fall back to a raw text block and get saved as half a line of JSON source.
+const PROTOCOL_FRAGMENT_RE = /\{\s*"(?:t|kind|svg|steps)"\b|"(?:t|kind|svg|steps|md|tex|items|rows)"\s*:/
+
+function looksLikeProtocolFragment(src) {
+  return src.includes('{') && PROTOCOL_FRAGMENT_RE.test(src)
+}
+
+function buildAnswerAnalysis(text) {
+  const src = String(text ?? '')
+  const { objs, tail } = scan(src)
+  const blocks = []
+  for (const o of objs) {
+    const block = blockFrom(o)
+    if (block) blocks.push(block)
+  }
+  if (objs.length > 0 && tail >= 0) {
+    const repaired = repair(src.slice(tail))
+    if (isObject(repaired) && repaired.t === 'text') {
+      const extra = blockFrom(repaired)
+      if (extra) blocks.push(extra)
+    }
+  }
+  let rawFallback = false
+  if (objs.length === 0 && !looksLikeProtocolFragment(src)) {
+    const fallback = toBlocks([], src)
+    if (fallback.length) {
+      blocks.push(...fallback)
+      rawFallback = true
+    }
+  }
+  const dropped = []
+  let ignored = 0
+  for (let i = 0; i < objs.length; i++) {
+    const o = objs[i]
+    if (blockFrom(o)) continue
+    if (isObject(o) && o.t !== undefined) {
+      dropped.push({ index: i, reason: blockReason(o) })
+    } else {
+      ignored++
+    }
+  }
+  return { src, objs, blocks, rawFallback, dropped, ignored }
+}
+
 export function parseAnswer(text) {
-  const { objs } = scan(text)
-  return { objects: objs, blocks: toBlocks(objs, objs.length ? '' : String(text ?? '')) }
+  const { objs, blocks } = buildAnswerAnalysis(text)
+  return { objects: objs, blocks }
 }
 
 export function parseFirstObject(text) {
@@ -123,31 +235,88 @@ export function parseFirstObject(text) {
 export function answerText(qa) {
   return (Array.isArray(qa?.blocks) ? qa.blocks : [])
     .map((b) => {
-      if (!b) return ''
-      if (b.t === 'text') return b.md
-      if (b.t === 'view' && b.kind === 'steps') {
-        return (Array.isArray(b.steps) ? b.steps : []).map((x) => x && (x.md || x.say)).filter(Boolean).join(' ')
+      if (!isObject(b)) return ''
+      if (b.t === 'text') return typeof b.md === 'string' ? b.md : ''
+      if (b.t !== 'view') return ''
+      if (b.kind === 'steps') {
+        const lines = []
+        for (const x of Array.isArray(b.steps) ? b.steps : []) {
+          if (!isObject(x)) continue
+          if (typeof x.md === 'string' && x.md.trim()) lines.push(x.md)
+          else if (typeof x.say === 'string' && x.say.trim()) lines.push(x.say)
+        }
+        return lines.join(' ')
       }
+      if (b.kind === 'formula') {
+        let out = typeof b.tex === 'string' ? b.tex : ''
+        const parts = (Array.isArray(b.parts) ? b.parts : [])
+          .filter((p) => isObject(p))
+          .map((p) => String(p.sym ?? '') + ': ' + String(p.means ?? ''))
+        if (out && parts.length) out += ' (' + parts.join(', ') + ')'
+        if (out && typeof b.read === 'string' && b.read.trim()) out += ' — ' + b.read
+        return out
+      }
+      if (b.kind === 'compare') {
+        const names = (Array.isArray(b.items) ? b.items : [])
+          .filter((it) => isObject(it) && it.name != null)
+          .map((it) => String(it.name))
+          .filter(Boolean)
+        const rows = (Array.isArray(b.rows) ? b.rows : [])
+          .filter((r) => isObject(r))
+          .map((r) => String(r.aspect ?? '') + ': '
+            + (Array.isArray(r.values) ? r.values : []).map((v) => String(v ?? '')).join(' / '))
+        return [
+          names.length ? names.join(' | ') : '',
+          rows.join('; '),
+          typeof b.bottom === 'string' ? b.bottom : '',
+        ].filter(Boolean).join(' — ')
+      }
+      if (b.kind === 'instance') {
+        if (typeof b.code === 'string' && b.code.trim()) {
+          let out = b.code.slice(0, 1500)
+          const notes = (Array.isArray(b.marks) ? b.marks : [])
+            .filter((m) => isObject(m) && Number.isInteger(m.line))
+            .map((m) => 'line ' + m.line + ': ' + String(m.note ?? ''))
+          if (notes.length) out += ' [' + notes.join(', ') + ']'
+          return out
+        }
+        return (Array.isArray(b.rows) ? b.rows : [])
+          .filter((r) => isObject(r))
+          .map((r) => String(r.label ?? '') + ': ' + String(r.value ?? ''))
+          .join('; ')
+      }
+      // draw SVG markup is intentionally excluded from the text projection.
       return ''
     })
     .filter(Boolean)
-    .join(' ')
+    .join('\n')
 }
 
 const SVG_LIMIT_BYTES = 12 * 1024
 
 const BANNED_SVG_TAG = /<\/?(?:script|style|foreignObject|image|iframe|object|embed|audio|video|link|a)\b/i
 
+// Only the five predefined XML entities (case-sensitive) and numeric character
+// references are legal in SVG XML; HTML entities like &nbsp; are not.
+const BAD_ENTITY = /&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[\da-fA-F]+);)/
+
 // A small well-formedness check (no DOM in the Node bench). It covers the
 // common faults of model-written SVG: unbalanced tags, an unclosed quote, a
-// bare & and text outside a root element.
+// bare & or non-XML entity, and non-whitespace or extra elements outside root.
 function wellFormedSvg(source) {
-  if (typeof source !== 'string' || !/^\s*<svg[\s>]/i.test(source)) return false
+  if (typeof source !== 'string') return false
   const stack = []
+  let rootSeen = false
+  let rootClosed = false
   let i = 0
   while (i < source.length) {
     const lt = source.indexOf('<', i)
-    if (lt < 0) break
+    const textEnd = lt < 0 ? source.length : lt
+    if (stack.length === 0 && /\S/.test(source.slice(i, textEnd))) return false
+    if (lt < 0) {
+      i = source.length
+      break
+    }
     if (source.startsWith('<!--', lt)) {
       const end = source.indexOf('-->', lt + 4)
       if (end < 0) return false
@@ -155,6 +324,7 @@ function wellFormedSvg(source) {
       continue
     }
     if (source.startsWith('<![CDATA[', lt)) {
+      if (!stack.length) return false
       const end = source.indexOf(']]>', lt + 9)
       if (end < 0) return false
       i = end + 3
@@ -178,12 +348,23 @@ function wellFormedSvg(source) {
     const name = m[1].toLowerCase()
     if (closing) {
       if (stack.pop() !== name) return false
-    } else if (!/\/\s*$/.test(inner)) {
-      stack.push(name)
+      if (!stack.length) rootClosed = true
+    } else {
+      if (!rootSeen) {
+        if (name !== 'svg') return false
+        rootSeen = true
+      } else if (rootClosed || !stack.length) {
+        return false
+      }
+      if (/\/\s*$/.test(inner)) {
+        if (!stack.length) rootClosed = true
+      } else {
+        stack.push(name)
+      }
     }
   }
-  if (stack.length) return false
-  return !/&(?!(?:[a-zA-Z]+|#\d+|#x[\da-fA-F]+);)/.test(source)
+  if (!rootSeen || stack.length) return false
+  return !BAD_ENTITY.test(source)
 }
 
 function sentenceCount(text) {
@@ -195,20 +376,7 @@ function sentenceCount(text) {
 // Machine-readable diagnostics for an answer (the bench and service errors use
 // it). Counting-only: it never changes what toBlocks accepts.
 export function inspectAnswer(text) {
-  const src = String(text ?? '')
-  const { objs } = scan(src)
-  const blocks = toBlocks(objs, objs.length ? '' : src)
-  const dropped = []
-  let ignored = 0
-  for (let i = 0; i < objs.length; i++) {
-    const o = objs[i]
-    if (blockFrom(o)) continue
-    if (o && typeof o === 'object' && !Array.isArray(o) && o.t !== undefined) {
-      dropped.push({ index: i, reason: blockReason(o) })
-    } else {
-      ignored++
-    }
-  }
+  const { src, objs, blocks, rawFallback, dropped, ignored } = buildAnswerAnalysis(text)
   const byKind = {}
   const stepsPages = []
   const svgSizes = []
@@ -240,7 +408,7 @@ export function inspectAnswer(text) {
     chars: src.length,
     objects: objs.length,
     blocks: blocks.length,
-    rawFallback: objs.length === 0 && blocks.length > 0,
+    rawFallback,
     ignored,
     dropped,
     views: blocks.filter((b) => b.t === 'view').length,

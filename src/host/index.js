@@ -26,10 +26,12 @@ export function apply(ctx) {
         const question = String(rawInput ?? '').trim()
         if (!question) {
           service.store.requestOpen(null)
+          service.publishChange('home')
           return { kind: 'success', text: 'Opened Vibe Learning.' }
         }
         const { topicId } = service.createTopic({ q: question })
         service.store.requestOpen(topicId, question)
+        service.publishChange('home', topicId)
         return { kind: 'success', text: 'Started a Vibe Learning topic.' }
       },
     })

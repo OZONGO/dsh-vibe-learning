@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { randomBytes } from 'node:crypto'
 import { dshPath } from '@deepseek-ai/dsh-home-paths'
 
 const DEFAULT_LEARNER = 'No particular background was given. Teach from first principles, use real terminology, and explain each term in plain language.'
@@ -13,17 +14,53 @@ function nowIso() {
 
 function readJson(file) {
   try {
-    return JSON.parse(fs.readFileSync(file, 'utf8'))
+    const value = JSON.parse(fs.readFileSync(file, 'utf8'))
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : null
   } catch {
     return null
   }
 }
 
-function writeJsonAtomic(file, value) {
+const sleepSyncArray = new Int32Array(new SharedArrayBuffer(4))
+
+function sleepSync(ms) {
+  try {
+    Atomics.wait(sleepSyncArray, 0, 0, ms)
+  } catch {
+    // Fallback for environments forbidding Atomics.wait on main thread.
+    const until = Date.now() + ms
+    while (Date.now() < until) { /* bounded busy wait */ }
+  }
+}
+
+function writeTextAtomic(file, text) {
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`
-  fs.writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n', 'utf8')
-  fs.renameSync(tmp, file)
+  const tmp = `${file}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`
+  try {
+    fs.writeFileSync(tmp, text, 'utf8')
+    const delays = [0, 15, 40, 100]
+    for (let attempt = 0; ; attempt++) {
+      try {
+        fs.renameSync(tmp, file)
+        return
+      } catch (error) {
+        const code = error && error.code
+        if (attempt >= delays.length - 1 || !['EPERM', 'EBUSY', 'EACCES'].includes(code)) throw error
+        sleepSync(delays[attempt + 1])
+      }
+    }
+  } finally {
+    try { fs.rmSync(tmp, { force: true }) } catch { /* already renamed */ }
+  }
+}
+
+function writeJsonAtomic(file, value) {
+  writeTextAtomic(file, JSON.stringify(value, null, 2) + '\n')
+}
+
+function isPathInside(child, base) {
+  const rel = path.relative(base, child)
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
 }
 
 function randomId(prefix = '') {
@@ -69,6 +106,9 @@ export class VibeStore {
     if (!Array.isArray(topic.permission.folders)) topic.permission.folders = []
     if (!topic.reviewItems || typeof topic.reviewItems !== 'object') topic.reviewItems = {}
     if (!topic.quizzes || typeof topic.quizzes !== 'object') topic.quizzes = {}
+    // Active preparation lives in the running service's job table, never trusted from disk
+    // (a hard-killed process must not leave "preparing" stuck on true forever).
+    topic.preparing = false
     return topic
   }
 
@@ -143,7 +183,7 @@ export class VibeStore {
       starters: [],
       createdAt: nowIso(),
       updatedAt: nowIso(),
-      preparing: true,
+      preparing: false,
       prepError: '',
       model: null,
       permission: { mode: 'project', folders: [] },
@@ -161,7 +201,8 @@ export class VibeStore {
     if (!fs.existsSync(this.topicFile(id))) throw new Error('Topic not found')
     const stamp = new Date().toISOString().replace(/[:.]/g, '-')
     fs.mkdirSync(this.deletedDir, { recursive: true })
-    const target = path.join(this.deletedDir, `${stamp}-${id}`)
+    let target = path.join(this.deletedDir, `${stamp}-${id}`)
+    if (fs.existsSync(target)) target = path.join(this.deletedDir, `${stamp}-${id}-${randomBytes(3).toString('hex')}`)
     fs.renameSync(dir, target)
     return target
   }
@@ -177,9 +218,12 @@ export class VibeStore {
     for (const item of Object.values(topic.reviewItems)) {
       if (item && item.qaId && remove.has(item.qaId)) item.active = false
     }
+    for (const [quizId, quiz] of Object.entries(topic.quizzes)) {
+      if (quiz && remove.has(quiz.qaId)) delete topic.quizzes[quizId]
+    }
     fs.mkdirSync(this.deletedDir, { recursive: true })
     const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-    writeJsonAtomic(path.join(this.deletedDir, `${stamp}-${id}-notes.json`), { topicId: id, at: nowIso(), qas: gone })
+    writeJsonAtomic(path.join(this.deletedDir, `${stamp}-${id}-${randomBytes(3).toString('hex')}-notes.json`), { topicId: id, at: nowIso(), qas: gone })
     return this.saveTopic(topic)
   }
 
@@ -220,10 +264,13 @@ export class VibeStore {
   readFile(id, name) {
     const file = this.resolveFile(id, name)
     if (!file || !fs.existsSync(file)) throw new Error('File not found')
-    const st = fs.statSync(file)
+    const baseReal = fs.realpathSync(this.filesDir(id))
+    const fileReal = fs.realpathSync(file)
+    if (!isPathInside(fileReal, baseReal)) throw new Error('File not found')
+    const st = fs.statSync(fileReal)
     if (!st.isFile()) throw new Error('Not a file')
     if (st.size > MAX_FILE) throw new Error('File is too large')
-    return { name: cleanName(name), text: fs.readFileSync(file, 'utf8'), mtime: st.mtimeMs }
+    return { name: cleanName(name), text: fs.readFileSync(fileReal, 'utf8'), mtime: st.mtimeMs }
   }
 
   writeFile(id, name, content) {
@@ -236,7 +283,10 @@ export class VibeStore {
     const text = String(content ?? '')
     if (Buffer.byteLength(text, 'utf8') > MAX_FILE) throw new Error('File is too large')
     fs.mkdirSync(path.dirname(file), { recursive: true })
-    fs.writeFileSync(file, text, 'utf8')
+    const baseReal = fs.realpathSync(this.filesDir(id))
+    const dirReal = fs.realpathSync(path.dirname(file))
+    if (!isPathInside(dirReal, baseReal)) throw new Error('Invalid file name')
+    writeTextAtomic(file, text)
     return { name: clean, size: Buffer.byteLength(text, 'utf8'), mtime: fs.statSync(file).mtimeMs }
   }
 
@@ -251,9 +301,11 @@ export class VibeStore {
 
   consumeOpen(seq) {
     if (!this.pendingOpen) return null
-    if (seq != null && this.pendingOpen.seq === seq) return null
-    return this.pendingOpen
+    if (seq != null && Number(seq) !== this.pendingOpen.seq) return null
+    const current = this.pendingOpen
+    this.pendingOpen = null
+    return current
   }
 }
 
-export { ID as TOPIC_ID_PATTERN, MAX_FILE, MAX_FILES, nowIso, randomId, readJson, writeJsonAtomic, cleanName }
+export { ID as TOPIC_ID_PATTERN, MAX_FILE, MAX_FILES, nowIso, randomId, readJson, writeJsonAtomic, writeTextAtomic, cleanName }

@@ -19,13 +19,13 @@
 
 ## 核心体验
 
-- **一句话开一个主题**：在「想学什么？」里写下问题，或在任意对话里输入 `/learn 一句话`。你写的这句话就是第一个问题，会立刻被显示并开始回答；后台同时准备主题的标题、范围、简述、来源和 starter 问题。
+- **一句话开一个主题**：在「想学什么？」里写下问题，或在任意对话里输入 `/learn 一句话`。你写的这句话就是第一个问题，会立刻被显示并开始回答；后台同时准备主题的标题、范围、简述和来源。
 - **会画图的讲解**：回答除了文字，还能包含可交互的图块——`draw`（一张图）、`steps`（分步揭示，‹ › 或圆点翻步）、`compare`、`instance`、`formula`。
 - **问这段 / 笔记 / 标记**：选中文字会弹出工具条。「问这段」会在右侧出现对齐原文的笔记卡片，可以直接在卡片里追问；卡片里看得到问答，点一下展开成整页。「标记」像荧光笔一样留下高亮。
 - **地图**：一页一块，从左到右按从属关系连线：问题行、标记、由此长出的备注。点任意一项就跳回对应位置。
 - **复述**：用自己的话讲一遍，模型会画出「你讲的模型」，指出漏掉或讲错的地方；满意的图可以 ★ 收进首页的「思维模型」。
 - **自测**：针对一条回答生成 2–4 道选择题/简答题，逐题反馈并讲解；答错的题自动进入复习（答对不会）。
-- **轻量间隔复习**：首页出现「今天回来看看」→「开始复习」，每天最多 5 条到期项目；先显示答案，再给「忘记 / 模糊 / 记得」三档评价。没有统计看板，没有连续打卡。
+- **轻量间隔复习**：首页出现「今天回来看看」→「开始复习」，每轮最多 5 条到期项目（评完可以「再来几道」继续）；先显示答案，再给「忘记 / 模糊 / 记得」三档评价，排期由 FSRS-6 计算。不想现在复习的条目可以暂停，之后在「已暂停的复习」里恢复。没有统计看板，没有连续打卡。
 - **设置**：首页右上角「设置」可设新主题的默认模型和新主题的默认读取权限；每个主题里也有「设置」，可单独覆盖该主题的模型（provider / model / reasoningEffort）和读取权限。
 
 ## 截图
@@ -81,7 +81,7 @@ dsh plugin --profile web update @ozongo/dsh-vibe-learning
 2. 页面立刻显示你的问题并开始回答 → 文字和分步图出来（点 ‹ › 或圆点翻步）。
 3. 想深挖：选中一段 → **「问这段」** 或 **「标记」**。右边笔记卡片里可以继续追问；点卡片展开成整页。
 4. 读完点 **「复述」** 用自己的话讲一遍，或 **「自测」** 做几道题。答错的题会自动进复习。
-5. 以后打开首页，有到期项目就点 **「今天回来看看」**；每条只给「忘记 / 模糊 / 记得」三个按钮。
+5. 以后打开首页，有到期项目就点 **「今天回来看看」**；每条只给「忘记 / 模糊 / 记得」三个按钮，不想看的可以先暂停。
 6. 想看全局，点顶上的 **「地图」**。想换模型或收放读取权限，点 **「设置」**。
 
 顶栏（**← 学习 · 主题名 · 地图 资料 设置**）滚动时固定在上面。分步图会记住你看到了第几步：离开再进入同一页不会重置（同一次页面会话内）。
@@ -111,6 +111,8 @@ dsh plugin --profile web update @ozongo/dsh-vibe-learning
 | `settings.json` | 首页「设置」保存的新主题默认模型、默认读取权限 |
 | `_deleted/<时间>-<id>/` | 删除的软删除副本（可在磁盘上找回或删掉） |
 
+**隐藏子代理的会话日志**：每次回答、准备、自测、批改都会临时创建一个隐藏子代理。v0.2.2 起它使用内存里的会话数据，不在 `<DSH_HOME>/sessions/` 下写 `.zstd` 日志；只有旧版本（v0.2.0 / v0.2.1）或 Host 不支持内存会话时的回退路径才会留下日志。历史遗留日志位于 `<DSH_HOME>/sessions/<cwd 编码>/<sessionId>/session.v4.jsonl.zstd`，插件不会自动删除，卸载也不删。需要清理时先**完全退出 DSH**，再在仓库里运行 `pnpm run clean:legacy-sessions`（默认只预览、不删）；确认后加 `--apply` 才真正删除。`--dsh-home <dir>` 可指定数据目录，`--help` 看用法。
+
 ### 模型请求与外部连接
 
 - 背景准备、每个回答、复述反馈、自测生成与批改都会调用 **DSH 当前默认模型**（或在「设置」里为该主题指定的模型）。这会按你 DSH 模型的计费方式产生请求。
@@ -125,22 +127,29 @@ src/host/store.js          <DSH_HOME>/data/vibe-learning 的读写
 src/host/prompt.js         回答 / 准备 / 自测 / 批改提示词
 src/host/agents.js         隐藏子 agent + vibe_read / vibe_search / vibe_fetch / vibe_write
 src/host/permissions.js    读取权限边界
+src/host/session-logs.js   历史隐藏会话日志的只读扫描与安全清理
 src/client/index.jsx       客户端面板（React on DSH Slot）
 src/client/dictionary.js   中 / 英 UI 文案
 src/shared/view-schema.js  view kind 的 schema（VIEW_SCHEMA / viewIssue）
+src/shared/parse.js        回答 JSON 行解析、answerText 与 inspectAnswer
+src/shared/fsrs.js         FSRS-6 复习排期内核（纯函数）
 lib/client.js              由 pnpm run build 生成的客户端 bundle
 scripts/build-client.mjs   esbuild 打包脚本
 scripts/bench-answers.mjs  答案质量 bench（dev only）
+scripts/clean-legacy-sessions.mjs  清理历史隐藏会话日志（默认 dry-run）
 bench/prompts.json         bench 的固定题
 test/core.test.mjs         node:test 纯逻辑单测
+test/fsrs.test.mjs         FSRS-6 对拍 ts-fsrs 5.4.0 的黄金快照与旧数据迁移
+test/lifecycle.test.mjs    取消 / 终态、watchJob / watchChanges、FSRS、权限等生命周期测试
 ```
 
 ```bash
 pnpm install       # 安装开发/测试依赖（运行时 DSH 包用 DSH 安装里的版本）
 pnpm run build     # esbuild -> lib/client.js
-pnpm test          # node --test（21 个单测）
+pnpm test          # node --test（49 个单测）
 pnpm run check     # 校验 lib/client.js 是最新构建
 pnpm run bench -- --answers <dir>   # 答案质量 bench（离线复查；或 --model --base-url 调模型）
+pnpm run clean:legacy-sessions      # 预览历史隐藏会话日志（加 --apply 才删，先退出 DSH）
 ```
 
 本地开发时，把该目录交给 DSH 的 plugin manager 安装（`plugin_manager` 的 `install_bundle`，target 为本目录绝对路径），或在 DSH Desktop 的插件页选择本地目录。修改客户端源码后需 `pnpm run build` 并刷新 DSH 页面。

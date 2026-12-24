@@ -1,11 +1,20 @@
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { buildSessionHeader, checkSessionLog } from '@deepseek-ai/dsh-session'
+import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
 import { readAllowed, isWritableFile } from './permissions.js'
 
-function truncateText(text, limit = 120000) {
+function truncateText(text, limit = 120000, offset = 0) {
   const value = String(text ?? '')
-  return value.length > limit ? value.slice(0, limit) + '\n\n[truncated]' : value
+  const start = Math.max(0, Math.floor(Number(offset) || 0))
+  const span = Math.min(120000, Math.max(1, Math.floor(Number(limit) || 120000)))
+  if (start >= value.length && value.length > 0) return `[beyond end of file: total ${value.length} chars]`
+  const end = Math.min(value.length, start + span)
+  const slice = value.slice(start, end)
+  return end < value.length
+    ? slice + `\n\n[truncated: showing chars ${start}..${end} of ${value.length}; pass offset=${end} to continue]`
+    : slice
 }
 
 export function makeAgentTools({ ctx, store, topic, topicDir, includeWrite = false }) {
@@ -13,9 +22,11 @@ export function makeAgentTools({ ctx, store, topic, topicDir, includeWrite = fal
 
   tools.push(defineTool({
     name: 'vibe_read',
-    description: 'Read a UTF-8 text file from the paths the learner has allowed for this learning topic. Use an absolute path, or a path relative to the topic folder.',
+    description: 'Read a UTF-8 text file from the paths the learner has allowed for this learning topic. Use an absolute path, or a path relative to the topic folder. Pass offset (character index) to continue after a [truncated] notice.',
     parameters: {
       path: { type: 'string', required: true, description: 'Absolute path or path relative to the topic folder.' },
+      offset: { type: 'number', description: 'Character offset to start from (default 0).' },
+      limit: { type: 'number', description: 'Maximum characters to return, up to 120000 (default 120000).' },
     },
     host: 'independent',
     output: {
@@ -26,7 +37,7 @@ export function makeAgentTools({ ctx, store, topic, topicDir, includeWrite = fal
       const raw = String(args.path ?? '').trim()
       if (!raw) throw new Error('path is required')
       const file = path.isAbsolute(raw) ? raw : path.resolve(topicDir, raw)
-      return truncateText(readAllowed(topic, topicDir, file))
+      return truncateText(readAllowed(topic, topicDir, file), args.limit, args.offset)
     },
   }))
 
@@ -44,7 +55,7 @@ export function makeAgentTools({ ctx, store, topic, topicDir, includeWrite = fal
     },
     async execute(args, exec) {
       if (!ctx.web) throw new Error('Web search is unavailable in this DSH profile')
-      const result = await ctx.web.search({ query: String(args.query ?? ''), maxResults: 6 }, exec.signal)
+      const result = await ctx.web.search({ query: String(args.query ?? ''), maxResults: 6 }, exec?.signal)
       return JSON.stringify(result, null, 2)
     },
   }))
@@ -63,7 +74,7 @@ export function makeAgentTools({ ctx, store, topic, topicDir, includeWrite = fal
     },
     async execute(args, exec) {
       if (!ctx.web) throw new Error('Web fetch is unavailable in this DSH profile')
-      const result = await ctx.web.fetch({ url: String(args.url ?? '') }, exec.signal)
+      const result = await ctx.web.fetch({ url: String(args.url ?? '') }, exec?.signal)
       const body = result?.body
       const content = body && typeof body.content === 'string' ? body.content : ''
       return JSON.stringify({
@@ -101,33 +112,69 @@ export function makeAgentTools({ ctx, store, topic, topicDir, includeWrite = fal
   return tools
 }
 
-export async function createHiddenAgent({ ctx, topic, topicDir, systemPrompt, tools = [], selection }) {
+/**
+ * Build writable in-memory SessionData owned by the host's sessionData state map
+ * but WITHOUT a persistence write handle (no file under <DSH_HOME>/sessions/).
+ */
+export function createMemorySessionData(ctx, sessionId, topicDir) {
+  const sessionDataService = ctx.get('sessionData')
+  if (!sessionDataService) return null
+  const header = buildSessionHeader(sessionId, { origin: 'subagent', cwd: topicDir })
+  const log = checkSessionLog(header.id, header, undefined, undefined, 'snapshot')
+  return new ArraySessionData(log, sessionDataService)
+}
+
+export async function createHiddenAgent({ ctx, topic, topicDir, systemPrompt, tools = [], selection, signal }) {
   const sessionId = randomUUID()
   const agentOptions = selection && selection.provider && selection.model
     ? { provider: selection.provider, model: selection.model, ...(selection.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}) }
     : undefined
+  const setup = (agentCtx) => {
+    // The learning agent gets one complete system prompt and only the
+    // learning-specific tools registered below; inherited coding tools are hidden.
+    agentCtx.systemPrompt.section({
+      name: 'vibe-learning:system',
+      order: 0,
+      complete: true,
+      interpolate: false,
+      text: systemPrompt,
+    })
+    try {
+      agentCtx.systemPrompt.suppressRuntimeContext()
+    } catch {
+      /* optional runtime context suppression */
+    }
+    for (const tool of tools) agentCtx.tools.register(tool)
+    agentCtx.tools.restrict({ allow: [] })
+  }
+
+  // Preferred on DSH >= 0.3: in-memory SessionData through createFromData. JSONL
+  // persistence only writes sessions opened through sessionData.create/open, so
+  // hidden subagents leave zero .zstd logs on disk and cancel aborts creation.
+  if (typeof ctx.agents.createFromData === 'function' && typeof ctx.get === 'function') {
+    let data = null
+    try {
+      data = createMemorySessionData(ctx, sessionId, topicDir)
+    } catch {
+      data = null
+    }
+    if (data) {
+      return ctx.agents.createFromData(data, {
+        mode: 'create',
+        ...(agentOptions ? { agentOptions } : {}),
+        ...(signal ? { signal } : {}),
+        setup,
+      })
+    }
+  }
+
+  // Fallback for hosts lacking sessionData / createFromData (persisted session log).
   const handle = await ctx.agents.create({
     sessionId,
     meta: { origin: 'subagent', cwd: topicDir },
     ...(agentOptions ? { agentOptions } : {}),
-    setup(agentCtx) {
-      // The learning agent gets one complete system prompt and only the
-      // learning-specific tools registered below; inherited coding tools are hidden.
-      agentCtx.systemPrompt.section({
-        name: 'vibe-learning:system',
-        order: 0,
-        complete: true,
-        interpolate: false,
-        text: systemPrompt,
-      })
-      try {
-        agentCtx.systemPrompt.suppressRuntimeContext()
-      } catch {
-        /* optional runtime context suppression */
-      }
-      for (const tool of tools) agentCtx.tools.register(tool)
-      agentCtx.tools.restrict({ allow: [] })
-    },
+    ...(signal ? { signal } : {}),
+    setup,
   })
   return handle
 }

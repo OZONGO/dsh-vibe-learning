@@ -1,6 +1,6 @@
 {
   "name": "@ozongo/dsh-vibe-learning",
-  "version": "0.2.0",
+  "version": "0.2.2",
   "description": "Vibe Learning for DeepSeek Harness: ask a question, get an illustrated explanation, retell it, and revisit it later.",
   "license": "MIT",
   "repository": { "type": "git", "url": "https://github.com/OZONGO/dsh-vibe-learning.git" },
@@ -24,7 +24,8 @@
     "icon.svg",
     "README.md",
     "README.en.md",
-    "LICENSE"
+    "LICENSE",
+    "scripts/clean-legacy-sessions.mjs"
   ],
   "dsh": {
     "bundle": {
@@ -44,16 +45,21 @@
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-home-paths": "^0.3.0-rc.1",
+    "@deepseek-ai/dsh-session": "^0.3.0-rc.1",
+    "@deepseek-ai/dsh-session-data": "^0.3.0-rc.1",
     "@deepseek-ai/dsh-tools": "^0.3.0-rc.1"
   },
   "devDependencies": {
     "@deepseek-ai/dsh-home-paths": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-session": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-session-data": "0.3.0-rc.4",
     "@deepseek-ai/dsh-tools": "0.3.0-rc.4"
   },
   "scripts": {
     "bench": "node scripts/bench-answers.mjs",
     "build": "node scripts/build-client.mjs",
     "check": "node scripts/build-client.mjs --check",
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "clean:legacy-sessions": "node scripts/clean-legacy-sessions.mjs"
   }
 }

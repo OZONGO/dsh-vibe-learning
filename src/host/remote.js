@@ -22,7 +22,16 @@ export const REMOTE_METHODS = [
   'addToReview',
   'listDue',
   'rateReview',
+  'setReviewActive',
+  'consumeOpen',
 ]
+
+export const REMOTE_STREAM_METHODS = [
+  'watchJob',
+  'watchChanges',
+]
+
+export const ALL_REMOTE_METHODS = Object.freeze([...REMOTE_METHODS, ...REMOTE_STREAM_METHODS])
 
 const codec = (name, parse) => ({
   mode: 'strict',
@@ -38,19 +47,28 @@ const INPUT_CODEC = codec('Input', (value) => {
   return value
 })
 
-function descriptor(method) {
+function descriptor(method, stream = false) {
   return {
     id: `${REMOTE_PACKAGE}#${REMOTE_NAMESPACE}/${method}`,
     service: REMOTE_NAMESPACE,
     namespace: REMOTE_NAMESPACE,
     method,
     invocation: { kind: 'direct' },
+    ...(stream ? { mode: 'stream', cancellation: { parameter: 'signal' } } : {}),
     result: RESULT_CODEC,
     parameters: [{ name: 'input', wire: 'input', source: 'json', codec: INPUT_CODEC }],
   }
 }
 
-export const REMOTE_DESCRIPTORS = Object.freeze(REMOTE_METHODS.map(descriptor))
+export const REMOTE_DESCRIPTORS = Object.freeze([
+  ...REMOTE_METHODS.map((method) => descriptor(method, false)),
+  ...REMOTE_STREAM_METHODS.map((method) => descriptor(method, true)),
+])
+
+// Host typert.register and Client ctx.remote.$mount consume the exact same descriptors.
+export function createClientRemoteContribution() {
+  return { package: REMOTE_PACKAGE, descriptors: REMOTE_DESCRIPTORS }
+}
 
 export function mountVibeLearningRemote(scope, service) {
   scope.provide(REMOTE_NAMESPACE, service)

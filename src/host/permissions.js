@@ -49,6 +49,19 @@ function expandHome(p) {
   return p
 }
 
+function realpathOrNull(target) {
+  try {
+    return fs.realpathSync(target)
+  } catch {
+    return null
+  }
+}
+
+function hasComputerSensitiveSegment(file) {
+  const parts = file.split(/[\\/]+/).map((part) => part.toLowerCase())
+  return parts.some((part) => SENSITIVE_SEGMENTS.has(part))
+}
+
 export function allowedRoots(topic, topicDir) {
   const permission = topic?.permission ?? {}
   const roots = [topicDir]
@@ -61,27 +74,39 @@ export function allowedRoots(topic, topicDir) {
 }
 
 export function readAllowed(topic, topicDir, candidate) {
-  const file = path.resolve(expandHome(String(candidate ?? '').trim()))
+  const raw = String(candidate ?? '').trim()
+  if (!raw) throw new Error('A file path is required')
+  const file = path.resolve(expandHome(raw))
   if (!file) throw new Error('A file path is required')
   if (isDshSecret(file)) throw new Error('Reading DSH credentials or secrets is not allowed')
+  const realFile = realpathOrNull(file)
+  if (!realFile) throw new Error('File not found')
+  // Check both lexical and real (symlink-resolved) paths: a link outside pointing at a
+  // secret and a link inside an allowed folder pointing outside are both caught.
+  if (isDshSecret(realFile)) throw new Error('Reading DSH credentials or secrets is not allowed')
   const mode = topic?.permission?.mode === 'computer' ? 'computer' : topic?.permission?.mode === 'folders' ? 'folders' : 'project'
   if (mode !== 'computer') {
     const roots = allowedRoots(topic, topicDir)
-    if (!roots.some((root) => isInside(file, root))) throw new Error('This path is outside the topic permission scope')
+    const lexicalOk = roots.some((root) => isInside(file, root))
+    const realOk = roots.some((root) => {
+      const realRoot = realpathOrNull(root)
+      return realRoot ? isInside(realFile, realRoot) : false
+    })
+    if (!lexicalOk || !realOk) throw new Error('This path is outside the topic permission scope')
   } else {
-    const parts = file.split(/[\\/]+/).map((part) => part.toLowerCase())
-    if (parts.some((part) => SENSITIVE_SEGMENTS.has(part))) throw new Error('Reading credentials or key material is not allowed')
-    if (looksSensitive(file)) throw new Error('Reading credentials or key material is not allowed')
+    for (const p of [file, realFile]) {
+      if (hasComputerSensitiveSegment(p) || looksSensitive(p)) throw new Error('Reading credentials or key material is not allowed')
+    }
   }
   let st
   try {
-    st = fs.statSync(file)
+    st = fs.statSync(realFile)
   } catch {
     throw new Error('File not found')
   }
   if (!st.isFile()) throw new Error('Not a file')
   if (st.size > 512 * 1024) throw new Error('File is too large to read')
-  const buf = fs.readFileSync(file)
+  const buf = fs.readFileSync(realFile)
   if (buf.includes(0)) throw new Error('Binary files are not supported')
   return buf.toString('utf8')
 }

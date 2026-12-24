@@ -19,13 +19,13 @@ This project is a port of [Tasihi89/vibe-learning](https://github.com/Tasihi89/v
 
 ## What you get
 
-- **One sentence opens a topic.** Type a question into 「想学什么？」 ("What do you want to learn?"), or run `/learn <question>` in any conversation. That sentence becomes the first question: it is shown and answered immediately, while the topic's title, scope, summary, sources and starter questions are prepared in the background.
+- **One sentence opens a topic.** Type a question into 「想学什么？」 ("What do you want to learn?"), or run `/learn <question>` in any conversation. That sentence becomes the first question: it is shown and answered immediately, while the topic's title, scope, summary and sources are prepared in the background.
 - **Explanations with drawings.** Answers can include interactive figure blocks in addition to text: `draw` (a single figure), `steps` (revealed step by step, with ‹ › or the dots), `compare`, `instance`, and `formula`.
 - **Ask about this / notes / marks.** Selecting text brings up a toolbar. **Ask about this** opens a note card beside the passage it quotes, where you can keep asking; the card shows the Q&A and expands to a full page on click. **Mark** leaves a highlight like a highlighter pen.
 - **Map.** One block per page, connected left to right by hierarchy: question rows, marks and the notes that grew out of them. Click any item to jump back to its place.
 - **Retell.** Explain the answer in your own words; the model draws the model you described and points out what you missed or got wrong. A figure you are happy with can be saved with ★ to the home page's **mental models**.
 - **Self-test.** Each answer produces 2–4 multiple-choice or short-answer questions with per-question feedback and explanation. Wrong answers enter review automatically; correct ones do not.
-- **Light spaced review.** When items are due, the home page shows 「今天回来看看」 ("Come back today") → **Start review**, with at most 5 due items a day. The answer is shown first, then you rate it 忘记 / 模糊 / 记得 (Forgot / Vague / Remembered). No dashboards, no streak counters.
+- **Light spaced review.** When items are due, the home page shows 「今天回来看看」 ("Come back today") → **Start review**, with up to 5 due items per round (continue with another batch when done). The answer is shown first, then you rate it 忘记 / 模糊 / 记得 (Forgot / Vague / Remembered); FSRS-6 schedules the next review. Items you do not want to review now can be paused and later resumed from the paused list. No dashboards, no streak counters.
 - **Settings.** The home page's **Settings** sets default model and default read permission for new topics; each topic also has **Settings** to override that topic's model (provider / model / reasoningEffort) and read permission.
 
 ## Screenshots
@@ -80,7 +80,7 @@ Replace `web` with the target profile name.
 2. Your question appears immediately and starts being answered → text and step-by-step figures appear (use ‹ › or the dots to move between steps).
 3. To dig deeper: select a passage → **Ask about this** or **Mark**. Keep asking in the note card on the right; click the card to expand it to a full page.
 4. When done, click **Retell** to explain it in your own words, or **Self-test** to answer a few questions. Wrong answers go to review automatically.
-5. Later, open the home page and click **「今天回来看看」** when items are due; each item has only three buttons: Forgot / Vague / Remembered.
+5. Later, open the home page and click **「今天回来看看」** when items are due; each item has only three buttons: Forgot / Vague / Remembered. Items you do not want to review now can be paused.
 6. Click **Map** at the top for the big picture, or **Settings** to change the model or read permission.
 
 The top bar (**← Learning · topic name · Map Materials Settings**) stays fixed while scrolling. A step-by-step figure remembers which step you reached: leaving and re-entering the same page does not reset it within one page session.
@@ -110,6 +110,8 @@ Data lives in `<DSH_HOME>/data/vibe-learning/` (`DSH_HOME` is DSH's data directo
 | `settings.json` | Default model and default read permission for new topics, saved from home-page Settings |
 | `_deleted/<time>-<id>/` | Soft-deleted copies (can be recovered or removed from disk) |
 
+**Hidden sub-agent session logs**: every answer, preparation, self-test and grading run creates a temporary hidden sub-agent. Since v0.2.2 it uses in-memory session data and writes no `.zstd` log under `<DSH_HOME>/sessions/`; only older versions (v0.2.0 / v0.2.1) or the fallback path on hosts without in-memory sessions leave logs behind. Legacy logs live at `<DSH_HOME>/sessions/<encoded cwd>/<sessionId>/session.v4.jsonl.zstd`. The plugin never deletes them automatically, and uninstalling does not remove them. To clean them up, **fully quit DSH first**, then run `pnpm run clean:legacy-sessions` from the repository (dry-run by default — it only previews); add `--apply` to actually delete. `--dsh-home <dir>` overrides the data directory and `--help` shows usage.
+
 ### Model requests and external connections
 
 - Background preparation, every answer, retell feedback, self-test generation and grading call **DSH's current default model** (or the model specified for the topic in Settings). This produces requests billed according to your DSH model setup.
@@ -124,22 +126,29 @@ src/host/store.js          reads/writes <DSH_HOME>/data/vibe-learning
 src/host/prompt.js         prompts for answers, preparation, self-tests and grading
 src/host/agents.js         hidden sub-agents + vibe_read / vibe_search / vibe_fetch / vibe_write
 src/host/permissions.js    read-permission boundaries
+src/host/session-logs.js   read-only scan and safe cleanup of legacy hidden-session logs
 src/client/index.jsx       client panel (React on DSH Slot)
 src/client/dictionary.js   Chinese / English UI strings
 src/shared/view-schema.js  the view-kind schema (VIEW_SCHEMA / viewIssue)
+src/shared/parse.js        answer JSON-lines parsing, answerText and inspectAnswer
+src/shared/fsrs.js         FSRS-6 review-scheduling kernel (pure functions)
 lib/client.js              client bundle generated by pnpm run build
 scripts/build-client.mjs   esbuild bundling script
 scripts/bench-answers.mjs  answer-quality bench (dev only)
+scripts/clean-legacy-sessions.mjs  legacy hidden-session log cleanup (dry-run by default)
 bench/prompts.json         the bench's fixed prompts
 test/core.test.mjs         node:test unit tests for pure logic
+test/fsrs.test.mjs         FSRS-6 golden snapshots against ts-fsrs 5.4.0 and legacy migration
+test/lifecycle.test.mjs    cancellation / terminal states, watchJob / watchChanges, FSRS, permissions
 ```
 
 ```bash
 pnpm install       # installs dev/test copies of the DSH packages (DSH supplies them at runtime)
 pnpm run build     # esbuild -> lib/client.js
-pnpm test          # node --test (21 unit tests)
+pnpm test          # node --test (49 unit tests)
 pnpm run check     # verify lib/client.js is up to date
 pnpm run bench -- --answers <dir>   # answer-quality bench (offline recheck; or --model --base-url to call a model)
+pnpm run clean:legacy-sessions      # preview legacy hidden-session logs (add --apply to delete; quit DSH first)
 ```
 
 For local development, hand this directory to DSH's plugin manager to install (`install_bundle` in `plugin_manager`, with the absolute path of this directory as the target), or select a local directory in the DSH Desktop plugin page. After changing the client source, run `pnpm run build` and refresh the DSH page.

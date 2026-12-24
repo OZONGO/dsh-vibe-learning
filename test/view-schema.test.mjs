@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { VIEW_KINDS, VIEW_SCHEMA, viewIssue } from '../src/shared/view-schema.js'
-import { inspectAnswer, parseAnswer, toBlocks } from '../src/shared/parse.js'
+import { answerText, inspectAnswer, parseAnswer, toBlocks } from '../src/shared/parse.js'
 import { buildAskPrompt } from '../src/host/prompt.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -109,4 +109,151 @@ test('inspectAnswer flags SVG and text contract problems', () => {
 
   const text = inspectAnswer('{"t":"text","md":"一。二。三。四。五。"}')
   assert.equal(text.textSentences, 5)
+})
+
+test('toBlocks and parseAnswer strip model-written kept and unknown keys with whitelist copies', () => {
+  const rawDraw = JSON.parse('{"t":"view","kind":"draw","svg":"<svg viewBox=\\"0 0 10 10\\"></svg>","title":"t","alt":"a","kept":true,"extra":42,"__proto__":{"polluted":true}}')
+  for (const kept of [true, '2026-01-01T00:00:00.000Z']) {
+    const obj = { ...rawDraw, kept }
+    const viaToBlocks = toBlocks([obj], '')
+    const viaParse = parseAnswer(JSON.stringify(obj)).blocks
+    assert.equal(viaToBlocks.length, 1)
+    assert.equal(viaParse.length, 1)
+    for (const block of [viaToBlocks[0], viaParse[0]]) {
+      assert.notEqual(block, obj)
+      assert.deepEqual(Object.keys(block).sort(), ['alt', 'kind', 'svg', 't', 'title'])
+      assert.ok(!('kept' in block))
+      assert.ok(!('extra' in block))
+      assert.equal(Object.getPrototypeOf(block), Object.prototype)
+    }
+    assert.equal(({}).polluted, undefined)
+    assert.equal(inspectAnswer(JSON.stringify(obj)).dropped.length, 0)
+  }
+
+  const others = toBlocks([
+    { t: 'view', kind: 'steps', svg: '<svg></svg>', title: 'st', kept: true, extra: 1, steps: [{ say: 's', md: 'm', svg: '<svg></svg>', evil: 1 }] },
+    { t: 'view', kind: 'compare', items: [{ name: 'A', x: 1 }, { name: 'B' }], rows: [{ aspect: 'r', values: [1, true, null], extra: 1 }], bottom: 'b', extra: 2 },
+    { t: 'view', kind: 'instance', code: 'let a = 1', lang: 'js', marks: [{ line: 1, note: 'n', extra: 1 }, { line: '2', note: 'bad' }, null], extra: 3 },
+    { t: 'view', kind: 'instance', rows: [{ label: 1, value: true, extra: 1 }], extra: 4 },
+    { t: 'view', kind: 'formula', tex: 'E=mc^2', parts: [{ sym: 'E', means: '能量', extra: 1 }, null], extra: 5 },
+  ], '')
+  assert.equal(others.length, 5)
+  assert.deepEqual(Object.keys(others[0]).sort(), ['kind', 'steps', 'svg', 't', 'title'])
+  assert.deepEqual(others[0].steps, [{ say: 's', md: 'm', svg: '<svg></svg>' }])
+  assert.deepEqual(Object.keys(others[1]).sort(), ['bottom', 'items', 'kind', 'rows', 't'])
+  assert.deepEqual(others[1].rows, [{ aspect: 'r', values: ['1', 'true', ''] }])
+  assert.deepEqual(Object.keys(others[2]).sort(), ['code', 'kind', 'lang', 'marks', 't'])
+  assert.deepEqual(others[2].marks, [{ line: 1, note: 'n' }])
+  assert.deepEqual(others[3], { t: 'view', kind: 'instance', rows: [{ label: '1', value: 'true' }] })
+  assert.deepEqual(others[4].parts, [{ sym: 'E', means: '能量' }])
+  assert.equal(others[4].tex, 'E=mc^2')
+  assert.equal(JSON.stringify(others).includes('extra'), false)
+})
+
+test('viewIssue rejects malformed compare, instance and steps items with reasons', () => {
+  assert.match(viewIssue({ kind: 'compare', items: [null, 'x'], rows: [] }), /compare needs items/)
+  assert.match(viewIssue({ kind: 'compare', items: [{ name: 'A' }, { name: 'B' }], rows: [{ aspect: 'r' }] }), /rows/)
+  assert.match(viewIssue({ kind: 'compare', items: [{ name: 'A' }, {}], rows: [] }), /compare needs items/)
+  assert.match(viewIssue({ kind: 'instance', code: '   ' }), /instance needs/)
+  assert.match(viewIssue({ kind: 'instance', code: '   ', rows: [] }), /instance needs/)
+  assert.match(viewIssue({ kind: 'steps', steps: [{ svg: '<svg></svg>' }, { say: 'b' }] }), /every step svg/)
+  assert.match(viewIssue({ kind: 'steps', steps: [null] }), /steps items must be objects/)
+
+  assert.equal(toBlocks([{ t: 'view', kind: 'instance', code: '   ' }], '').length, 0)
+  assert.equal(toBlocks([{ t: 'view', kind: 'steps', steps: [null] }], '').length, 0)
+  assert.equal(toBlocks([{ t: 'view', kind: 'steps', steps: [{ svg: '<svg></svg>' }, { say: 'b' }] }], '').length, 0)
+  assert.equal(viewIssue({ kind: 'steps', steps: [{ svg: '<svg></svg>' }, { svg: '<svg></svg>', say: 'b' }] }), '')
+})
+
+test('answerText projects text, steps, formula, compare and instance without SVG source', () => {
+  const qa = {
+    blocks: [
+      { t: 'text', md: '先看原理。' },
+      { t: 'view', kind: 'draw', title: '图', alt: '示意图', svg: '<svg><text>SECRET_SVG_MARKER</text></svg>' },
+      { t: 'view', kind: 'steps', svg: '<svg><path d="M0 0"/></svg>', steps: [{ say: '第一步' }, { md: '第二步', say: '备用' }, { md: '   ', say: '第三步' }] },
+      { t: 'view', kind: 'formula', tex: 'E = mc^2', parts: [{ sym: 'E', means: '能量' }], read: '能量等于质量乘光速平方' },
+      { t: 'view', kind: 'compare', items: [{ name: '内存' }, { name: '硬盘' }], rows: [{ aspect: '断电后', values: ['丢失', '保留'] }], bottom: '断电后差别明显' },
+      { t: 'view', kind: 'instance', code: 'const port = 3000\nconsole.log(port)', marks: [{ line: 1, note: '定义端口' }] },
+      { t: 'view', kind: 'instance', rows: [{ label: '端口', value: 3000 }] },
+    ],
+  }
+  const out = answerText(qa)
+  assert.ok(out.includes('先看原理。'))
+  assert.ok(out.includes('第一步') && out.includes('第二步') && out.includes('第三步'))
+  assert.ok(out.includes('E = mc^2'))
+  assert.ok(out.includes('能量等于质量乘光速平方'))
+  assert.ok(out.includes('E: 能量'))
+  assert.ok(out.includes('丢失') && out.includes('保留') && out.includes('断电后') && out.includes('内存'))
+  assert.ok(out.includes('const port = 3000'))
+  assert.ok(out.includes('line 1: 定义端口'))
+  assert.ok(out.includes('端口: 3000'))
+  assert.ok(!out.includes('<svg'))
+  assert.ok(!out.includes('SECRET_SVG_MARKER'))
+  assert.ok(!out.includes('alt'))
+
+  const longCode = 'x'.repeat(2000)
+  const longOut = answerText({ blocks: [{ t: 'view', kind: 'instance', code: longCode }] })
+  assert.equal(longOut, 'x'.repeat(1500))
+})
+
+test('parseAnswer and inspectAnswer agree on raw fallback, truncated protocol JSON and text salvage', () => {
+  for (const plain of ['直接回答：这是一个纯文本回答。', '## 普通 Markdown\n用 {x} 表示占位符，不是协议。']) {
+    const parsed = parseAnswer(plain)
+    const info = inspectAnswer(plain)
+    assert.equal(parsed.blocks.length, 1)
+    assert.equal(parsed.blocks[0].t, 'text')
+    assert.equal(info.blocks, parsed.blocks.length)
+    assert.equal(info.rawFallback, true)
+  }
+
+  for (const truncated of [
+    '{"t":"view","kind":"draw","svg":"<svg',
+    '{"t":"view","kind":"steps","steps":[{"say":"a"}',
+    '{"t":"text","md":"半截话',
+  ]) {
+    const parsed = parseAnswer(truncated)
+    const info = inspectAnswer(truncated)
+    assert.deepEqual(parsed.blocks, [])
+    assert.equal(info.blocks, 0)
+    assert.equal(info.blocks, parsed.blocks.length)
+    assert.equal(info.rawFallback, false)
+  }
+
+  const mixed = [
+    '{"t":"view","kind":"draw","svg":"<svg viewBox=\\"0 0 10 10\\"></svg>"}',
+    '{"t":"view","kind":"draw","svg":"<svg',
+  ].join('\n')
+  const mixedParsed = parseAnswer(mixed)
+  const mixedInfo = inspectAnswer(mixed)
+  assert.equal(mixedParsed.blocks.length, 1)
+  assert.equal(mixedInfo.blocks, 1)
+  assert.equal(mixedInfo.rawFallback, false)
+  assert.equal(mixedInfo.svgBadXml, 0)
+
+  const salvage = [
+    '{"t":"view","kind":"draw","svg":"<svg viewBox=\\"0 0 10 10\\"></svg>"}',
+    '{"t":"text","md":"最后一句规律"',
+  ].join('\n')
+  const salvaged = parseAnswer(salvage)
+  const salvageInfo = inspectAnswer(salvage)
+  assert.equal(salvaged.blocks.length, 2)
+  assert.equal(salvaged.blocks[1].t, 'text')
+  assert.ok(salvaged.blocks[1].md.includes('最后一句规律'))
+  assert.equal(salvageInfo.blocks, salvaged.blocks.length)
+  assert.equal(salvageInfo.dropped.length, 0)
+  assert.equal(salvageInfo.ignored, 0)
+  assert.equal(salvageInfo.rawFallback, false)
+})
+
+test('inspectAnswer checks strict XML entities and content outside the SVG root', () => {
+  const badXml = (svg) => inspectAnswer(JSON.stringify({ t: 'view', kind: 'draw', svg })).svgBadXml
+
+  assert.equal(badXml('<svg viewBox="0 0 10 10"><text>A &amp; B &#38; &#x1F600; &lt; &gt; &quot; &apos;</text></svg>'), 0)
+  assert.equal(badXml('<svg viewBox="0 0 10 10"><text>A&nbsp;B</text></svg>'), 1)
+  assert.equal(badXml('<svg viewBox="0 0 10 10"><text>A &rarr; B</text></svg>'), 1)
+  assert.equal(badXml('<svg viewBox="0 0 10 10"><text>A &amp; B &AMP; &LT;</text></svg>'), 1)
+  assert.equal(badXml('<svg viewBox="0 0 10 10"></svg>trailing text'), 1)
+  assert.equal(badXml('<svg viewBox="0 0 10 10"></svg><svg viewBox="0 0 10 10"></svg>'), 1)
+  assert.equal(badXml('<svg viewBox="0 0 10 10"><text>hi</text></svg>\n<!-- 尾部注释 -->\n'), 0)
+  assert.equal(badXml('<svg viewBox="0 0 10 10"><!-- 内部注释 --><text>ok</text></svg>'), 0)
 })
