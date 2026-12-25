@@ -257,3 +257,33 @@ test('inspectAnswer checks strict XML entities and content outside the SVG root'
   assert.equal(badXml('<svg viewBox="0 0 10 10"><text>hi</text></svg>\n<!-- 尾部注释 -->\n'), 0)
   assert.equal(badXml('<svg viewBox="0 0 10 10"><!-- 内部注释 --><text>ok</text></svg>'), 0)
 })
+
+test('parseAnswer resynchronizes after a stray prose brace and keeps following JSONL blocks', () => {
+  const text = '举个例子，写法是 {key: value（未闭合）\n{"t":"text","md":"真正答案"}\n{"t":"view","kind":"formula","tex":"E=mc^2"}'
+  const parsed = parseAnswer(text)
+  assert.equal(parsed.blocks.length, 2)
+  assert.equal(parsed.blocks[0].md, '真正答案')
+  assert.equal(parsed.blocks[1].kind, 'formula')
+  const info = inspectAnswer(text)
+  assert.equal(info.blocks, 2)
+  assert.equal(info.rawFallback, false)
+})
+
+test('plain Markdown with a JSON-like example is not mistaken for a truncated protocol block', () => {
+  const text = '可以这样配置：\n{"steps": [1, 2, ...]} （省略号不是合法 JSON）\n{ 说明文字'
+  const parsed = parseAnswer(text)
+  assert.equal(parsed.blocks.length, 1)
+  assert.equal(parsed.blocks[0].t, 'text')
+  assert.ok(parsed.blocks[0].md.includes('可以这样配置'))
+  const info = inspectAnswer(text)
+  assert.equal(info.rawFallback, true)
+})
+
+test('wellFormedSvg rejects unquoted attributes, mismatched tag case, and invalid XML character references', () => {
+  const badXml = (svg) => inspectAnswer(JSON.stringify({ t: 'view', kind: 'draw', svg })).svgBadXml
+  assert.equal(badXml('<svg viewBox="0 0 10 10"><G><path d="M0 0"/></g></svg>'), 1)
+  assert.equal(badXml('<svg viewBox="0 0 10 10"><path fill=red d="M0 0"/></svg>'), 1)
+  assert.equal(badXml('<svg viewBox="0 0 10 10"><text>&#0;</text></svg>'), 1)
+  assert.equal(badXml('<svg viewBox="0 0 10 10"><text>&#x110000;</text></svg>'), 1)
+  assert.equal(badXml('<svg viewBox="0 0 10 10"><text>&#9; &#xA; &#xD; &#x1F600;</text></svg>'), 0)
+})

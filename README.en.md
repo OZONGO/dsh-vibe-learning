@@ -145,7 +145,7 @@ test/lifecycle.test.mjs    cancellation / terminal states, watchJob / watchChang
 ```bash
 pnpm install       # installs dev/test copies of the DSH packages (DSH supplies them at runtime)
 pnpm run build     # esbuild -> lib/client.js
-pnpm test          # node --test (55 unit tests)
+pnpm test          # node --test (78 unit tests)
 pnpm run check     # verify lib/client.js is up to date
 pnpm run bench -- --answers <dir>   # answer-quality bench (offline recheck; or --model --base-url to call a model)
 pnpm run clean:legacy-sessions      # preview legacy hidden-session logs (add --apply to delete; quit DSH first)

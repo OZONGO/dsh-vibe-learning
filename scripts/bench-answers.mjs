@@ -102,7 +102,19 @@ async function askModel({ baseUrl, apiKey, model, promptText, maxTokens, tempera
   })
   const json = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(`HTTP ${res.status}: ${JSON.stringify(json).slice(0, 300)}`)
-  return { text: json.choices?.[0]?.message?.content ?? '', usage: json.usage ?? null }
+  return { text: contentText(json.choices?.[0]?.message?.content), usage: json.usage ?? null }
+}
+
+/** Accept both plain string content and OpenAI-style content parts. */
+export function contentText(content) {
+  if (typeof content === 'string') return content
+  if (Array.isArray(content)) {
+    return content
+      .filter((part) => part && typeof part === 'object' && typeof part.text === 'string')
+      .map((part) => part.text)
+      .join('')
+  }
+  return ''
 }
 
 async function pool(items, size, fn) {
@@ -227,6 +239,7 @@ async function main() {
   fs.writeFileSync(path.join(out, 'report.md'), reportMarkdown(entries, summary))
   console.log(JSON.stringify(summary, null, 2))
   console.log('Report: ' + path.join(out, 'report.md'))
+  if (summary.failed > 0) process.exitCode = 1
 }
 
 if (isMain) await main()

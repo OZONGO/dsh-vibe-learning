@@ -2,7 +2,7 @@
 
 > 本文面向第一次接触这个仓库的开发者：它是什么、用户怎么用、数据放在哪里、哪些事不做，以及仓库各目录的职责。
 > 实现细节见 [架构与数据流](./architecture.md)，客户端组件与接口契约见 [组件相关](./component-api.md)，构建、测试和回归见 [开发方式、命令和回归清单](./development.md)。
-> 对应版本：`0.2.2`（见 [package.json](../package.json)）。
+> 对应版本：`0.2.3`（见 [package.json](../package.json)）。
 
 ## 1. 这是什么
 
@@ -15,7 +15,7 @@
 | 项目 | 值 |
 | --- | --- |
 | npm 包名 | `@ozongo/dsh-vibe-learning` |
-| 当前版本 | `0.2.2` |
+| 当前版本 | `0.2.3` |
 | 许可 | MIT（见 [LICENSE](../LICENSE)） |
 | 来源 | 移植自 [Tasihi89/vibe-learning](https://github.com/Tasihi89/vibe-learning)（MIT），原版权归 Tasihi89 所有 |
 | 运行环境 | DeepSeek Harness `^0.3.0-rc.1` |
@@ -157,7 +157,7 @@ createTopic ──► 后台 prepare：标题 / 范围 / 底稿 / 来源（不�
 | `folders`（「指定文件夹」） | 主题目录 + 你在设置里加入的文件夹（最多 12 个，支持 `~`） |
 | `computer`（「整台电脑」） | 整个磁盘，但始终屏蔽敏感位置（见下） |
 
-- 无论哪种模式，**DSH 自己的凭据文件始终不可读**（`<DSH_HOME>` 下的 `.env*`、`.credentials.yaml` / `.yml`、`profiles/*/.env*`，以及 `credentials` / `secrets` / `tokens` / `auth` 开头的路径）。
+- 无论哪种模式，**DSH 自己的凭据文件始终不可读**（`<DSH_HOME>` 下的 `.env*`、`.credentials.yaml` / `.yml`、`profiles/*/.env*`，以及 `credentials` / `secrets` / `tokens` / `auth` 开头的路径）；判断同时用词法路径和 realpath，并覆盖 `DSH_HOME` 的 junction / 短路径别名。
 - `computer` 模式还屏蔽路径段 `.ssh`、`.gnupg`、`.aws`、`.azure`、`.kube`、`.docker`、`credentials`、`secrets`、`tokens`、`auth`、`cookies`，以及文件名像 `.env*`、`id_rsa*`、`*.pem`、`*.key`、`*.p12`、`*.pfx`、`*.jks`、`*.keystore`、含 `credential` / `secret` / `token` / `cookie` / `auth` 的文件。
 - 路径校验同时比较**词法路径**与 `realpath`（允许根也取 `realpath`，文件必须存在）：`project` / `folders` 下两者都要落在允许根内，`computer` 下两者都做敏感段 / 敏感文件名检查——指向外部的 symlink 不能逃出允许根，指向密钥的 symlink 也会被拦下。
 - 读取还有硬限制：单文件 ≤ 512 KiB，拒绝二进制（含 NUL 字节），超长输出截断。
@@ -165,7 +165,7 @@ createTopic ──► 后台 prepare：标题 / 范围 / 底稿 / 来源（不�
 
 ### 6.3 写入与联网
 
-- **写入**只允许当前主题的 `files/`（`vibe_write`，且只有 `ask` 任务带这个工具）。文件名不允许 `..`，单文件 ≤ 512 KiB，`listFiles` 最多列 300 个文件，隐藏文件不列。`writeFile` 用唯一临时名 + rename 的原子写，并校验 `files/` 的 `realpath` 包含关系。
+- **写入**只允许当前主题的 `files/`（`vibe_write`，且只有 `ask` 任务带这个工具）。文件名不允许 `..`、Windows 非法字符（`<>:"|?*`、控制字符）、尾随点/空格或设备保留名（`CON` / `NUL` 等），单文件 ≤ 512 KiB，`listFiles` 最多列 300 个文件，隐藏文件不列。`writeFile` 用唯一临时名 + rename 的原子写，并校验 `files/` 的 `realpath` 包含关系。
 - **联网**：模型可以按需调用 DSH 现有的 `ctx.web.search` / `ctx.web.fetch`（使用你在 DSH 里配置的搜索 / 抓取提供方）。网页内容被当作不可信材料。
 - **不运行 shell 命令、不执行代码**：隐藏子 agent 只拿到 `vibe_read` / `vibe_search` / `vibe_fetch`（+ `ask` 时的 `vibe_write`）四个工具，DSH 继承来的编码工具被 `tools.restrict({ allow: [] })` 隐藏。
 
@@ -231,7 +231,7 @@ dsh plugin --profile web update @ozongo/dsh-vibe-learning
 | [cordis.patch.yml](../cordis.patch.yml) | DSH 的 bundle patch：插入 `id: vibe-learning`、`name: '@ozongo/dsh-vibe-learning'` 的插件行 |
 | [src/host/index.js](../src/host/index.js) | Host 入口：`name` / `inject` / `apply`，监听流、挂 remote、注册 `/learn` |
 | [src/host/service.js](../src/host/service.js) | 业务核心 `VibeLearningService`：24 个远程方法（22 unary + 2 stream）、job、子 agent 调用、FSRS 复习、变更总线 |
-| [src/host/store.js](../src/host/store.js) | `VibeStore`：`topic.json`、`settings.json`、`files/`、软删除、`pendingOpen`、原子写 |
+| [src/host/store.js](../src/host/store.js) | `VibeStore`：`topic.json`、`settings.json`、`files/`、软删除、`pendingOpen`（单调 `openSeq`）、原子写、`isValidWriteName` |
 | [src/host/prompt.js](../src/host/prompt.js) | 提示词拼装：`buildAskPrompt` / `buildTopicPrompt` / 自测 / 批改 |
 | [src/host/agents.js](../src/host/agents.js) | 隐藏子 agent（内存会话，不落盘）与 4 个工具：`vibe_read` / `vibe_search` / `vibe_fetch` / `vibe_write` |
 | [src/host/permissions.js](../src/host/permissions.js) | 读取权限边界（`readAllowed`、`isWritableFile`） |
@@ -241,8 +241,9 @@ dsh plugin --profile web update @ozongo/dsh-vibe-learning
 | [src/shared/fsrs.js](../src/shared/fsrs.js) | FSRS-6 排期内核（零依赖纯函数）：`FSRS_DEFAULT_OPTIONS` / `newReviewCard` / `scheduleReview` / `cardFromReviewItem` / `applyFsrsRating` |
 | [src/shared/view-schema.js](../src/shared/view-schema.js) | view kind 的单一 schema：`VIEW_SCHEMA` / `VIEW_KINDS` / `viewIssue` |
 | [src/shared/starters.js](../src/shared/starters.js) | 首页示例题目池的随机抽取：`STARTER_COUNT` / `pickStarters` |
-| [src/client/index.jsx](../src/client/index.jsx) | 客户端全部 React 组件与注册逻辑（单个大文件，约 2894 行） |
-| [src/client/dictionary.js](../src/client/dictionary.js) | 中 / 英 UI 文案（267 个 key，两种语言一一对应；含 100 道首页示例题目） |
+| [src/shared/job-wait.js](../src/shared/job-wait.js) / [change-stream.js](../src/shared/change-stream.js) / [marks.js](../src/shared/marks.js) | 客户端共用纯逻辑：`waitForJob` 硬超时与轮询重试、`watchChanges` 游标、标记定位 / 合并 |
+| [src/client/index.jsx](../src/client/index.jsx) | 客户端全部 React 组件与注册逻辑（单个大文件，约 2870 行） |
+| [src/client/dictionary.js](../src/client/dictionary.js) | 中 / 英 UI 文案（268 个 key，两种语言一一对应；含 100 道首页示例题目） |
 | [prompts/answer-spec.md](../prompts/answer-spec.md) | 回答格式（模型每次都会读到的全文） |
 | [prompts/topic-spec.md](../prompts/topic-spec.md) | 开题格式（标题 / 范围 / 底稿 / 来源；不再要求 starter） |
 | [locale/zh.json](../locale/zh.json)、[locale/en.json](../locale/en.json) | 插件在 DSH 插件页里的标题与描述 |
@@ -250,11 +251,12 @@ dsh plugin --profile web update @ozongo/dsh-vibe-learning
 | [scripts/build-client.mjs](../scripts/build-client.mjs) | esbuild 打包脚本（`--check` 只比较） |
 | [scripts/clean-legacy-sessions.mjs](../scripts/clean-legacy-sessions.mjs) | 历史隐藏会话日志清理脚本（默认 dry-run；`--apply`、`--dsh-home`、`--help`） |
 | [scripts/bench-answers.mjs](../scripts/bench-answers.mjs)、[bench/prompts.json](../bench/prompts.json) | 答案质量 bench（dev only，不进 npm 包）：固定题 → 真 `buildAskPrompt` → 机械检查 → `report.md` |
-| [test/core.test.mjs](../test/core.test.mjs) | 8 个 Host / 纯逻辑单测 |
+| [test/core.test.mjs](../test/core.test.mjs) | 10 个 Host / 纯逻辑单测 |
 | [test/client-bundle.test.mjs](../test/client-bundle.test.mjs) | 5 个 bundle、README 徽章、字典与示例题目池校验 |
-| [test/view-schema.test.mjs](../test/view-schema.test.mjs) | 13 个 view schema 与 answer-spec 同步、`inspectAnswer` 诊断、白名单拷贝、`answerText`、截断 JSON 与严格实体校验 |
+| [test/view-schema.test.mjs](../test/view-schema.test.mjs) | 16 个 view schema 与 answer-spec 同步、`inspectAnswer` 诊断、白名单拷贝、`answerText`、截断 JSON、重同步与严格 XML 校验 |
 | [test/fsrs.test.mjs](../test/fsrs.test.mjs) | 8 个 FSRS-6 黄金快照（对拍 ts-fsrs 5.4.0）、旧数据迁移、确定性与非法评分校验 |
-| [test/lifecycle.test.mjs](../test/lifecycle.test.mjs) | 15 个取消 / 终态、内存隐藏会话、anchor 提示词、watchJob / watchChanges、FSRS 暂停、`consumeOpen`、`updateQA` 白名单、preparing 自愈、历史日志扫描、descriptor 与 symlink 权限测试 |
+| [test/lifecycle.test.mjs](../test/lifecycle.test.mjs) | 21 个取消 / 终态、隐藏子代理 UserMessage、删除备注竞态、watchJob reset / watchChanges、`pendingOpen` 单调序号、历史日志安全清理、descriptor 与 symlink / junction 权限测试 |
+| [test/svg-source.test.mjs](../test/svg-source.test.mjs) / [job-wait.test.mjs](../test/job-wait.test.mjs) / [marks.test.mjs](../test/marks.test.mjs) / [change-stream.test.mjs](../test/change-stream.test.mjs) / [bench.test.mjs](../test/bench.test.mjs) | 8 + 4 + 3 + 2 + 1 个：SVG 修复与 style 清洗、job 等待硬超时 / 重试、标记定位合并、失效流游标、bench content-part |
 | `docs/` | 这四篇文档 + `screenshots/` 截图 |
 | [submission/](../submission/) | dsh-market 提交描述（`OZONGO__dsh-vibe-learning.yml`） |
 | [references/vibe-learning/](../references/vibe-learning/) | 上游原始实现，只作参考（已 gitignore，不参与构建） |
@@ -285,6 +287,7 @@ dsh plugin --profile web update @ozongo/dsh-vibe-learning
 | 0.1.5 | 标色选项中文化并在选项前显示色块；修复输入后发送箭头不可见（浅 / 深色主题）；主题页的设置 / 资料面板固定在顶栏下方、不随滚动消失 |
 | 0.2.0 | 答案质量 bench（`scripts/bench-answers.mjs`、`bench/prompts.json`、`inspectAnswer`，含 SVG / 文字合同检查与复述 `minDraw`）；view schema 单一来源（`src/shared/view-schema.js` 的 `VIEW_SCHEMA.fields` 生成进 `buildAskPrompt`）；被丢弃的 view 的原因带进 `ask` 的错误文案 |
 | 0.2.2 | 学习断链修复（anchor 段落 + 首问 / 重试带草稿 anchor、`[card]` / `[retell]` 标记、`vibe_write`、不再要求 starters）；任务终态与取消闭环（`settleJob` / `commitJobResult` / AbortController、`preparing` 内存态、jobs 50 上限）；安全与渲染护栏（`sanitizeSvg` / `viewIssue` 加严、白名单拷贝、严格实体、`VlErrorBoundary`、防乱序、realpath 权限、原子写）；FSRS-6 内核与复习暂停 / 恢复；Typert `watchJob` / `watchChanges` 流式 + `consumeOpen` + 隐藏子代理不落盘会话日志（含历史日志清理脚本） |
+| 0.2.3 | 修复隐藏子代理 `followup` 缺少 `id` / `role` 导致模型回合失败；修复删除备注与晚到回答竞态、`pendingOpen.seq` 重置、`watchChanges` 重连漏事件、`watchJob` 文本替换未重置、`waitForJob` 流静默不超时与轮询瞬时失败放弃、简答批改静默降级；修复 JSONL 解析误吞 / 误判、SVG 属性大小写与未加引号修复、SVG 安全 `style` 清洗与严格 XML 校验；加固 `DSH_HOME` junction 别名权限、历史会话清理只删已校验日志并流式读 zstd、Windows 非法文件名、bench content-part / 失败退出码；修复备注草稿 / 删除确认 / 标记合并 / 停止时序 / 设置缺失选项 / 复习加载乱序等客户端交互 |
 
 ## 12. 文档地图
 

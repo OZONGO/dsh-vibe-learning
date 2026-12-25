@@ -73,12 +73,31 @@ function cleanName(name) {
   return parts.join('/')
 }
 
+const WINDOWS_RESERVED = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i
+
+function isValidWriteSegment(segment) {
+  if (!segment) return false
+  if (/[<>:"|?*\u0000-\u001f]/.test(segment)) return false
+  if (/[. ]$/.test(segment)) return false
+  if (WINDOWS_RESERVED.test(segment)) return false
+  return true
+}
+
+export function isValidWriteName(name) {
+  const raw = String(name ?? '').replace(/\\/g, '/')
+  if (!raw || raw.split('/').some((part) => part === '..' || part === '.')) return false
+  const clean = cleanName(name)
+  if (!clean) return false
+  return clean.split('/').every(isValidWriteSegment)
+}
+
 export class VibeStore {
   constructor() {
     this.root = dshPath('data', 'vibe-learning')
     this.topicsDir = path.join(this.root, 'topics')
     this.deletedDir = path.join(this.root, '_deleted')
     this.pendingOpen = null
+    this.openSeq = 0
     fs.mkdirSync(this.topicsDir, { recursive: true })
   }
 
@@ -274,8 +293,7 @@ export class VibeStore {
   }
 
   writeFile(id, name, content) {
-    const raw = String(name ?? '').replace(/\\/g, '/')
-    if (raw.split('/').some((part) => part === '..' || part === '.')) throw new Error('Invalid file name')
+    if (!isValidWriteName(name)) throw new Error('Invalid file name')
     const clean = cleanName(name)
     if (!clean) throw new Error('Invalid file name')
     const file = this.resolveFile(id, clean)
@@ -295,7 +313,9 @@ export class VibeStore {
       topicId,
       ...(ask ? { ask: String(ask) } : {}),
       at: Date.now(),
-      seq: (this.pendingOpen?.seq ?? 0) + 1,
+      // Independent monotonic counter: consuming pendingOpen clears the object,
+      // so deriving seq from it would reset to 1 and break the next /learn.
+      seq: ++this.openSeq,
     }
   }
 

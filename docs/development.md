@@ -48,7 +48,7 @@ pnpm run check
 | `npm install --prefix .tools` | npm | 安装 esbuild（构建脚本需要；新克隆先建 `.tools/package.json`，见 §1.2） |
 | `pnpm run build` | `node scripts/build-client.mjs` | 把 `src/client/index.jsx` 打成 `lib/client.js` |
 | `pnpm run check` | `node scripts/build-client.mjs --check` | 内存里重新构建并和现有 `lib/client.js` **逐字节比较** |
-| `pnpm test` | `node --test test/*.test.mjs` | 跑 6 个测试文件：`core` 8 + `client-bundle` 5 + `view-schema` 13 + `fsrs` 8 + `lifecycle` 15 + `svg-source` 6（当前 55 个测试） |
+| `pnpm test` | `node --test test/*.test.mjs` | 跑 10 个测试文件：`core` 10 + `client-bundle` 5 + `view-schema` 16 + `fsrs` 8 + `lifecycle` 21 + `svg-source` 8 + `job-wait` 4 + `marks` 3 + `change-stream` 2 + `bench` 1（当前 78 个测试） |
 | `pnpm run clean:legacy-sessions` | `node scripts/clean-legacy-sessions.mjs` | 预览 / 清理 v0.2.0 / v0.2.1（及回退模式）遗留的隐藏子代理会话日志；默认 dry-run，`--apply` 才删（先完全退出 DSH），`--dsh-home <dir>` 覆盖数据目录，`--help` 看用法 |
 | `pnpm run bench -- ...` | `node scripts/bench-answers.mjs` | 答案质量 bench（dev only，要模型或 `--answers`；见 §2.3） |
 
@@ -61,14 +61,18 @@ pnpm run check
 
 ### 2.2 `pnpm test`
 
-- Node 内置 test runner，无需装测试框架。当前 **55 个测试全部通过**：`core.test.mjs` 8 个 + `client-bundle.test.mjs` 5 个 + `view-schema.test.mjs` 13 个 + `fsrs.test.mjs` 8 个 + `lifecycle.test.mjs` 15 个 + `svg-source.test.mjs` 6 个。
-- `test/core.test.mjs` 在文件顶部先把 `process.env.DSH_HOME` 指向 `fs.mkdtempSync(path.join(os.tmpdir(), 'vl-test-'))`，然后才 **动态 import** `store.js` / `service.js`：`VibeStore` 在构造时就调用 `dshPath('data', 'vibe-learning')` 把数据根目录定下来，所以 `DSH_HOME` 要在构造之前设好。最后一个 `cleanup` 测试删除临时目录。
+- Node 内置 test runner，无需装测试框架。当前 **78 个测试全部通过**：`core.test.mjs` 10 个 + `client-bundle.test.mjs` 5 个 + `view-schema.test.mjs` 16 个 + `fsrs.test.mjs` 8 个 + `lifecycle.test.mjs` 21 个 + `svg-source.test.mjs` 8 个 + `job-wait.test.mjs` 4 个 + `marks.test.mjs` 3 个 + `change-stream.test.mjs` 2 个 + `bench.test.mjs` 1 个。
+- `test/core.test.mjs` 在文件顶部先把 `process.env.DSH_HOME` 指向 `fs.mkdtempSync(path.join(os.tmpdir(), 'vl-test-'))`，然后才 **动态 import** `store.js` / `service.js`：`VibeStore` 在构造时就调用 `dshPath('data', 'vibe-learning')` 把数据根目录定下来，所以 `DSH_HOME` 要在构造之前设好。最后一个 `cleanup` 测试删除临时目录。另含 Windows 非法文件名拒绝、简答批改缺结果时 job 失败（不静默降级为字符串精确比对）。
 - `test/client-bundle.test.mjs` 在 `vm` 里执行 `lib/client.js`，断言 `window.__ModuleLoader__.load` 拿到的 `registration.id === package.json name`、`factory` 是函数；并断言 `README.md`、`README.en.md` 都带 `img.shields.io/npm/v/<包名>` 动态版本徽章（不再校验静态版本号）；还断言中英字典 key 集合一致、9 个 `topic.color.*` 在中文里是中文色名。
-- `test/view-schema.test.mjs` 13 个：answer-spec 与 `VIEW_KINDS` 同步、`VIEW_SCHEMA.fields` 与架构表逐字一致、`buildAskPrompt` 带字段速查、`viewIssue` 拒绝原因、`inspectAnswer` 诊断、raw 兜底 / 截断 JSON / 文本 salvage 的一致性、`toBlocks` 白名单剥离模型写的 `kept`、`viewIssue` 加严后的 steps / compare / instance、`answerText` 全类型投影、严格 XML 实体与根外文本检查。
+- `test/view-schema.test.mjs` 16 个：answer-spec 与 `VIEW_KINDS` 同步、`VIEW_SCHEMA.fields` 与架构表逐字一致、`buildAskPrompt` 带字段速查、`viewIssue` 拒绝原因、`inspectAnswer` 诊断、raw 兜底 / 截断 JSON / 文本 salvage 的一致性、`toBlocks` 白名单剥离模型写的 `kept`、`viewIssue` 加严后的 steps / compare / instance、`answerText` 全类型投影、严格 XML 实体与根外文本检查；另有说明文字里的未闭合 `{` 后仍能解析 JSONL、普通 Markdown 的 `"steps":` 示例不误杀 raw 兜底、未加引号属性 / 标签大小写不一致 / 非法数字字符引用计入 `svgBadXml`。
 - `test/fsrs.test.mjs` 8 个：默认选项；56 条 ts-fsrs 5.4.0 黄金快照（`scheduleReview` 的 10 个字段全部 `===`）；首评学习步（Good 后落在 1h 学习步而不是 3 天）；Again 的 30m 重学步与 24h 到期；JSON 往返确定性；旧数据迁移；`newReviewCard + applyFsrsRating` 确定性；非法评分 / 不支持卡片报错。
-- `test/lifecycle.test.mjs` 15 个：取消 / 终态（同步认领、晚到结果不能覆盖或写库、创建中取消不 `followup`）、`createHiddenAgent` 优先内存 `ArraySessionData` 并传 signal / 回退、anchor 首问提示词与只写一次、`watchJob` / `watchChanges`、FSRS 评分 + `expectedDueAt` 幂等 + 暂停 / 恢复、`consumeOpen`、`updateQA` 白名单、`preparing` 自愈、历史日志只读扫描、descriptor 单一来源、symlink 权限。
-- `test/svg-source.test.mjs` 6 个：模型 SVG 无 xmlns 时根上补 `xmlns`（已有默认 xmlns 不动、只有 `xmlns:xlink` 也会补）；根标签属性里带引号 `>` 的扫描；`repairSvgSource` 去重复属性（首值胜）、仍转义裸 `&` / 折坏引号；注释、CDATA、引号内值不被误改。
-- README 的开发段也写了测试数（当前 55 个）；以 `pnpm test` 的输出为准。
+- `test/lifecycle.test.mjs` 21 个：取消 / 终态（同步认领、晚到结果不能覆盖或写库、创建中取消不 `followup`）、隐藏子代理 `followup` 消息必须带 `id` 与 `role: 'user'`、删除备注会取消在跑 `ask` 且晚到回答不能复活已删 thread（即使 job 丢了 thread 元数据也由同步提交守卫拦住）、`createHiddenAgent` 优先内存 `ArraySessionData` 并传 signal / 回退、anchor 首问提示词与只写一次、`watchJob` 文本被更长新文本替换时发 `reset: true`、`watchChanges`、`pendingOpen` 消费后序号仍递增、FSRS 评分 + `expectedDueAt` 幂等 + 暂停 / 恢复、`consumeOpen`、`updateQA` 白名单、`preparing` 自愈、历史日志只读扫描 + 只删已校验会话文件且保留 sidecar / 目录内未匹配日志、descriptor 单一来源、symlink 与 `DSH_HOME` junction 别名权限。
+- `test/svg-source.test.mjs` 8 个：模型 SVG 无 xmlns 时根上补 `xmlns`（已有默认 xmlns 不动、只有 `xmlns:xlink` 也会补、大写 `XMLNS` 不算声明）；根标签属性里带引号 `>` 的扫描；`repairSvgSource` 去重复属性（首值胜、属性名区分大小写）、仍转义裸 `&` / 折坏引号、给未加引号属性补引号；注释、CDATA、引号内值不被误改；`sanitizeSvgStyle` 保留绘图样式、去掉全屏遮挡 / 外链 CSS。
+- `test/job-wait.test.mjs` 4 个：`waitForJob` 在 `watchJob` 静默时硬超时并取消 Host job、流断后退回轮询并容忍一次瞬时失败、轮询连续失败达阈值后取消并报错、delta 累积与 reset/done 帧。
+- `test/marks.test.mjs` 3 个：重复短语按原偏移取最近、`trimRange`、重叠标记合并（含过期偏移）。
+- `test/change-stream.test.mjs` 2 个：`hello` 回放时不能提前把 `since` 推到最高序号、`hello.reset` 推进游标并要求主题刷新。
+- `test/bench.test.mjs` 1 个：bench 兼容字符串与 OpenAI content-part 数组。
+- README 的开发段也写了测试数（当前 78 个）；以 `pnpm test` 的输出为准。
 
 ### 2.3 答案质量 bench（`scripts/bench-answers.mjs`）
 
@@ -151,7 +155,8 @@ pnpm run bench -- --answers <dir>      # 不联网，只复查保存过的 <id>.
 | 远程方法名 / descriptor | [src/host/remote.js](../src/host/remote.js) | `REMOTE_METHODS`（22 unary）+ `REMOTE_STREAM_METHODS`（2 stream）→ `REMOTE_DESCRIPTORS` 是 Host 与 Client 的单一来源（客户端 `createClientRemoteContribution()`）；改完 `pnpm run build` |
 | 客户端组件 / 交互 | [src/client/index.jsx](../src/client/index.jsx) | 单文件；props 与内部约定见 [组件相关](./component-api.md) |
 | 首页示例题目（100 道池、随机 3 道） | [src/shared/starters.js](../src/shared/starters.js)、[src/client/dictionary.js](../src/client/dictionary.js) | 池是 `home.starter.0–99`（zh / en 各 100 条）；`pickStarters()` 不放回抽 3；改数量同步 `STARTER_COUNT` |
-| SVG 清理与容错 | [src/shared/svg-source.js](../src/shared/svg-source.js)、`src/client/index.jsx` 的 `sanitizeSvg` | 模型 SVG 常不带 xmlns：解析前 `svgWithNamespace` 在根 `<svg>` 补 `xmlns`（否则 `namespaceURI === null` 会被命名空间检查删光）；`repairSvgSource` 还转义裸 `&`、折坏引号、去重复属性（首值胜） |
+| SVG 清理与容错 | [src/shared/svg-source.js](../src/shared/svg-source.js)、`src/client/index.jsx` 的 `sanitizeSvg` | 模型 SVG 常不带 xmlns：解析前 `svgWithNamespace` 在根 `<svg>` 补 `xmlns`（小写 `xmlns` 才算声明；否则 `namespaceURI === null` 会被命名空间检查删光）；`repairSvgSource` 还转义裸 `&`、折坏引号、给未加引号属性补引号、按区分大小写的属性名去重（首值胜）；`sanitizeSvgStyle` 删除 `position/inset/z-index/background*` 等可遮挡页面的 CSS 与 `image-set(` 等外链值 |
+| 客户端 job 等待 / 失效流游标 / 标记偏移 | [src/shared/job-wait.js](../src/shared/job-wait.js)、[src/shared/change-stream.js](../src/shared/change-stream.js)、[src/shared/marks.js](../src/shared/marks.js) | `waitForJob` 硬超时 + 轮询重试；`watchChanges` 只在 change 或 `hello.reset` 后推进 `since`；重复短语取离原偏移最近的匹配、重叠标记用 `mergeMarks` 合并 |
 | UI 文案 | [src/client/dictionary.js](../src/client/dictionary.js) | `zh` / `en` 同时加，key 集合必须一致 |
 | 样式 / 主题 | `src/client/index.jsx` 的 `CSS` 模板字符串 | 颜色用 `--vl-*` / DSH token；保持 `--accent` 等 SVG 别名 |
 | 插件元数据 / 图标 | [package.json](../package.json)、[icon.svg](../icon.svg)、[locale/](../locale) | 版本徽章动态读 npm，无需手动同步 |
@@ -177,7 +182,7 @@ pnpm run bench -- --answers <dir>      # 不联网，只复查保存过的 <id>.
 | cleanup | 删临时 `DSH_HOME` |
 | fsrs：默认选项 / 黄金快照 / 首评学习步 / Again 重学步 / JSON 往返 / 旧数据迁移 / 确定性 / 非法评分 | `FSRS_DEFAULT_OPTIONS` 与 ts-fsrs 5.4.0 对齐；56 条黄金快照的 10 个字段全部 `===`；新卡 Good 后落在 1h 学习步；Again 走 30m 重学步；旧项（无 `fsrs`）迁移后保留进度；非法 rating / 坏卡片报错 |
 | lifecycle：取消与终态 | `cancelJob` 同步认领 `error: 'cancelled'`；晚到的 runner 结果不能覆盖或写库；创建中取消不 `followup`；done 不能翻回 cancelled |
-| lifecycle：内存隐藏会话 / 提示词 / 流 / FSRS / 白名单 / preparing / 历史日志 / descriptor / symlink | 优先 `ArraySessionData` 且透传 signal，回退 `create`；首问带 anchor 段且 anchor 只写一次；`watchJob` / `watchChanges` 帧与回放；`rateReview` 幂等 + 暂停 / 恢复；`consumeOpen` 只消费一次；`updateQA` 只切 `kept`；`preparing` 现算且取消不写 `prepError`；历史日志只匹配目标子代理；24 个 descriptor 单一来源；symlink 逃逸被拒 |
+| lifecycle：内存隐藏会话 / 提示词 / 流 / FSRS / 白名单 / preparing / 历史日志 / descriptor / symlink | 优先 `ArraySessionData` 且透传 signal，回退 `create`；`followup` 消息带 `id` 和 `role: 'user'`；首问带 anchor 段且 anchor 只写一次；`watchJob` 文本替换发 `reset` / `watchChanges` 帧与回放；`pendingOpen` 消费后序号递增；`rateReview` 幂等 + 暂停 / 恢复；`consumeOpen` 只消费一次；`updateQA` 只切 `kept`；`preparing` 现算且取消不写 `prepError`；删除备注取消在跑 `ask` 且晚到回答不能复活；历史日志只匹配目标子代理并只删已校验会话文件；24 个 descriptor 单一来源；symlink 与 `DSH_HOME` junction 别名逃逸被拒 |
 | client bundle registers… | `lib/client.js` 调 `window.__ModuleLoader__.load`，`id === pkg.name`，`factory` 是函数 |
 | READMEs use the dynamic npm version badge… | 两个 README 都带 `img.shields.io/npm/v/<包名>` 动态徽章（不再校验静态版本号） |
 | home starter pool… | `home.starter.0–99` 在 zh / en 各有 100 条且互不重复；`pickStarters()` 抽 3 个互不相同的池内下标 |
@@ -191,7 +196,8 @@ pnpm run bench -- --answers <dir>      # 不联网，只复查保存过的 <id>.
 | toBlocks / parseAnswer strip model-written kept… | 模型自写的 `kept` 与未知字段被白名单剥离；只有已知字段进入 blocks |
 | viewIssue rejects malformed compare, instance and steps… | 空 steps / 非对象 step / 缺 svg；compare 缺 name / values；instance 空 code 与空 rows 都带原因 |
 | answerText projects every kind… | `text` / `steps` / `formula` / `compare` / `instance` 都进纯文本，`draw` 不含 SVG 源码 |
-| parseAnswer and inspectAnswer agree on truncated JSON… | 截断 JSON 残片 → `blocks: []`、`rawFallback: false`；已有完整对象时只 salvage text 块 |
+| parseAnswer and inspectAnswer agree on truncated JSON… | 截断 JSON 残片 → `blocks: []`、`rawFallback: false`；已有完整对象时只 salvage text 块；说明文字里的未闭合 `{` 不吞后续 JSONL；普通 Markdown 的 `"steps":` 示例不误关 raw 兜底 |
+| job-wait / marks / change-stream / bench | `waitForJob` 静默硬超时并 `cancelJob`、瞬时轮询失败重试、持续失败取消；标记最近匹配与重叠合并；`hello` 不提前推进回放游标、`hello.reset` 刷新主题；bench 兼容 content-part 数组 |
 | inspectAnswer checks strict XML entities… | `&nbsp;` / `&AMP;` 与根外文本 / 第二根都计入 `svgBadXml` |
 
 ### 5.2 没被自动测试覆盖的
@@ -223,7 +229,7 @@ pnpm run bench -- --answers <dir>      # 不联网，只复查保存过的 <id>.
 - [ ] 插件页能看到 `@ozongo/dsh-vibe-learning`，启用后侧边栏出现「学习」入口（刷新页面后）
 - [ ] 点「学习」进入首页：标题「Vibe Learning」、输入框「想学什么？」、右上角「设置」都在
 - [ ] 有到期复习项时「学习」旁出现待复习圆点（`sidebar.panellist.trailing`，`dueCount > 0`）；没有时不出现
-- [ ] 在普通对话里输入 `/learn 什么是量子纠缠？` → 创建主题并切到学习面板，立即显示问题并开始回答
+- [ ] 在普通对话里输入 `/learn 什么是量子纠缠？` → 创建主题并切到学习面板，立即显示问题并开始回答；消费后再输入一次 `/learn`（带或不带问题）也必须再次跳转 / 打开面板（`pendingOpen.seq` 单调递增）
 - [ ] 只输入 `/learn`（不带问题）→ 只打开学习面板，不建主题
 
 ### 6.2 首页与新建主题
@@ -252,7 +258,7 @@ pnpm run bench -- --answers <dir>      # 不联网，只复查保存过的 <id>.
 - [ ] 页面下滑后再点「资料」/「设置」：面板展开在按钮栏下方并随顶栏吸顶，不用滚回顶部；面板内容过高时自身可滚动
 - [ ] 提问后先出现 pending 的问答与流式文本（不完整的 JSON 也能边到边渲染）；状态在「在想 / 在写 / 在查资料」间切换
 - [ ] 完成后新问答出现在页尾并滚到视野内；`blocks` 里有 text 与 view（或至少 text）
-- [ ] 回答中按「停止」→ 立即停止（`pollJob` 马上是 `error: 'cancelled'`）、不保存新问答、toast「已停止。」、输入框可用；在子 agent 还没创建好时按停止，也不会再 `followup` 或保存；再问一次正常
+- [ ] 回答中按「停止」→ 立即停止（`pollJob` 马上是 `error: 'cancelled'`）、不保存新问答、toast「已停止。」、输入框可用；在子 agent 还没创建好时按停止，或在 `ask` 还没返回 `jobId` 时按停止，也不会再 `followup` 或保存；再问一次正常
 - [ ] 回答下按钮：复述 / 自测 / 加入复习；复述页里没有「复述」和「加入复习」
 - [ ] 模型报错时显示错误、输入内容被放回输入框、可重试
 - [ ] 空回答（没有可用块）→ 报 `The model returned no usable answer`（有被丢弃的对象时带 `: view "draw": …` 原因），不写入空问答
@@ -295,7 +301,7 @@ pnpm run bench -- --answers <dir>      # 不联网，只复查保存过的 <id>.
 
 ### 6.7 自测
 
-- [ ] 点「自测」→ 自动生成 2–4 题（生成中显示「在想 / 在写」）；失败提示「没能生成自测题。」
+- [ ] 点「自测」→ 自动生成 2–4 题（生成中显示「在想 / 在写」）；失败提示「没能生成自测题。」并可点「重试」；简答批改模型没返回有效结果时整个批改 job 失败、不把答案静默判错
 - [ ] 有没答的题就提交 → toast「请先回答所有题目。」
 - [ ] 提交 → 批改（简答题走模型）→ 逐题「答对了 / 答错了」+ feedback；简答错题显示参考答案，选择题错题显示「正确答案: <选项文本>」；选择题的 feedback 只来自 explanation（不再带固定前缀）
 - [ ] 全部答对 → toast「都答对了。」（不再说错题已加入复习）；有错 → 错题已加入复习
@@ -363,13 +369,13 @@ pnpm run bench -- --answers <dir>      # 不联网，只复查保存过的 <id>.
 | `remote.js` / 新增远程方法 / 流式推送 | 6.1 装载 + 用到它的那一节 |
 | 任何提交 | `pnpm run check`、`pnpm test`、6.1 前两条 |
 
-**每次提交前的最小集合**：`pnpm run build` → `pnpm run check` → `pnpm test`（55/55）→ 装进 DSH 后走一遍 6.1 和改动对应的那一节。
+**每次提交前的最小集合**：`pnpm run build` → `pnpm run check` → `pnpm test`（78/78）→ 装进 DSH 后走一遍 6.1 和改动对应的那一节。
 
 **回归记录模板**（可写进 PR 描述）：
 
 ```text
 日期 / 版本 / DSH 版本 / profile / 模型：
-自动：pnpm run check ✓  pnpm test 55/55 ✓
+自动：pnpm run check ✓  pnpm test 78/78 ✓
 手工：6.1 ✓  6.2 ✓  …（未跑的分区写原因）
 备注：
 ```
@@ -380,7 +386,7 @@ pnpm run bench -- --answers <dir>      # 不联网，只复查保存过的 <id>.
 
 1. `pnpm run build`（改了客户端才需要）。
 2. `pnpm run check`。
-3. `pnpm test`（55/55）。
+3. `pnpm test`（78/78）。
 4. 按 § 6 走对应回归。
 5. 检查 `git status`：不要提交 `.tmp/`、`test/.tmp/`、`.tools/`、`node_modules/`、`references/`（都已 gitignore）；不要把用户真实数据或个人信息带进提交。
 6. 提交说明写清改了什么；设计决定写进文档。

@@ -37,29 +37,37 @@
 | [cordis.patch.yml](../cordis.patch.yml) | DSH bundle patch：插入插件行 | `- insert: [{ id: vibe-learning, name: '@ozongo/dsh-vibe-learning' }]` |
 | [src/host/index.js](../src/host/index.js) | Host 入口 | `name`、`inject`、`apply(ctx)` |
 | [src/host/service.js](../src/host/service.js) | 业务核心：远程方法、job 终态 / 取消、子 agent 调用、FSRS 复习、变更总线 | `VibeLearningService`、`watchJob`、`watchChanges` |
-| [src/host/store.js](../src/host/store.js) | 磁盘读写：`topic.json`、`settings.json`、`files/`、软删除、`pendingOpen`、原子写 | `VibeStore`、`randomId`、`writeJsonAtomic`、`writeTextAtomic`、`TOPIC_ID_PATTERN` |
+| [src/host/store.js](../src/host/store.js) | 磁盘读写：`topic.json`、`settings.json`、`files/`、软删除、`pendingOpen`、原子写、文件名校验 | `VibeStore`、`randomId`、`writeJsonAtomic`、`writeTextAtomic`、`TOPIC_ID_PATTERN`、`isValidWriteName` |
 | [src/host/prompt.js](../src/host/prompt.js) | 提示词拼装 | `LEARN_SYSTEM_PROMPT`、`buildAskPrompt`、`buildTopicPrompt`、`buildSelfTestPrompt`、`buildGradePrompt` |
 | [src/host/agents.js](../src/host/agents.js) | 隐藏子 agent（内存会话）与 4 个工具 | `makeAgentTools`、`createMemorySessionData`、`createHiddenAgent`、`extractFinalAssistantText`、`lastTurnEnd` |
 | [src/host/permissions.js](../src/host/permissions.js) | 读取权限边界（词法路径 + realpath） | `readAllowed`、`allowedRoots`、`isWritableFile`、`isInside` |
 | [src/host/remote.js](../src/host/remote.js) | typert 远程描述（单一来源） | `REMOTE_METHODS`（22）、`REMOTE_STREAM_METHODS`（2）、`ALL_REMOTE_METHODS`（24）、`REMOTE_DESCRIPTORS`、`createClientRemoteContribution`、`mountVibeLearningRemote` |
-| [src/host/session-logs.js](../src/host/session-logs.js) | 历史隐藏会话日志的只读扫描 / 安全清理 | `isLearningHiddenSessionHeader`、`findLegacyLearningSessions`、`cleanLegacyLearningSessions` |
+| [src/host/session-logs.js](../src/host/session-logs.js) | 历史隐藏会话日志的只读扫描 / 安全清理（async；流式读 zstd 首行，逐文件校验 header） | `isLearningHiddenSessionHeader`、`findLegacyLearningSessions`、`cleanLegacyLearningSessions` |
 | [src/shared/parse.js](../src/shared/parse.js) | 回答 JSON 行解析（Host 与 Client 共用） | `scan`、`repair`、`toBlocks`、`parseAnswer`、`parseFirstObject`、`answerText`、`inspectAnswer` |
 | [src/shared/view-schema.js](../src/shared/view-schema.js) | view kind 的单一 schema（Host 与 Client 共用） | `VIEW_SCHEMA`、`VIEW_KINDS`、`viewIssue` |
 | [src/shared/fsrs.js](../src/shared/fsrs.js) | FSRS-6 复习排期内核（零依赖纯函数，Node / 浏览器通用） | `FSRS_DEFAULT_OPTIONS`、`newReviewCard`、`scheduleReview`、`cardFromReviewItem`、`applyFsrsRating` |
 | [src/shared/starters.js](../src/shared/starters.js) | 首页示例题目池的随机抽取 | `STARTER_COUNT`、`STARTER_PICK`、`pickStarters` |
-| [src/client/index.jsx](../src/client/index.jsx) | 客户端组件、状态与注册（单文件约 2894 行） | `window.__ModuleLoader__.load(...)` 工厂 |
-| [src/client/dictionary.js](../src/client/dictionary.js) | UI 文案字典 | `zh`、`en`（各 267 个 key；含 100 条 `home.starter.*`） |
+| [src/shared/job-wait.js](../src/shared/job-wait.js) | 客户端 job 等待：watchJob 流 + 轮询兜底、硬超时、失败重试与取消；`unwrap` / `sleep` | `waitForJob`、`unwrap`、`sleep`、`JOB_WAIT_TIMEOUT` |
+| [src/shared/change-stream.js](../src/shared/change-stream.js) | `watchChanges` 游标规则（hello 不提前推进回放游标） | `nextChangeCursor`、`changeFrameNeedsTopicRefresh` |
+| [src/shared/marks.js](../src/shared/marks.js) | 文本偏移、标记定位（重复短语取最近）、选区裁剪与重叠合并 | `plainText`、`locateMark`、`trimRange`、`mergeMarks` |
+| [src/client/index.jsx](../src/client/index.jsx) | 客户端组件、状态与注册（单文件约 2870 行） | `window.__ModuleLoader__.load(...)` 工厂 |
+| [src/client/dictionary.js](../src/client/dictionary.js) | UI 文案字典 | `zh`、`en`（各 268 个 key；含 100 条 `home.starter.*`） |
 | [prompts/answer-spec.md](../prompts/answer-spec.md) | 回答格式（模型每次都读到的全文） | 由 `prompt.js` 在模块加载时读入 |
 | [prompts/topic-spec.md](../prompts/topic-spec.md) | 开题格式（不再要求 `starters`） | 同上 |
 | [scripts/build-client.mjs](../scripts/build-client.mjs) | esbuild 打包客户端 | `--check` 只比较不写 |
 | [scripts/clean-legacy-sessions.mjs](../scripts/clean-legacy-sessions.mjs) | 清理历史隐藏会话日志（默认 dry-run） | `--apply`、`--dsh-home`、`--help`；`pnpm run clean:legacy-sessions` |
 | [scripts/bench-answers.mjs](../scripts/bench-answers.mjs)、[bench/prompts.json](../bench/prompts.json) | 答案质量 bench（dev only，不进 npm 包） | `buildPromptFor`、`gradeAnswer`、`inspectAnswer` |
 | [lib/client.js](../lib/client.js) | 构建产物（约 3969 行，不压缩） | 别手改，改源码后 `pnpm run build` |
-| [test/core.test.mjs](../test/core.test.mjs) | Host / 纯逻辑单测（8 个） | — |
+| [test/core.test.mjs](../test/core.test.mjs) | Host / 纯逻辑单测（10 个；含非法文件名、严格批改） | — |
 | [test/client-bundle.test.mjs](../test/client-bundle.test.mjs) | bundle 模块 id、README 版本徽章、字典 key / 颜色文案、示例题目池校验（5 个） | — |
-| [test/view-schema.test.mjs](../test/view-schema.test.mjs) | view schema 与 answer-spec / 文档同步、`viewIssue` / `inspectAnswer`、白名单拷贝、`answerText`、截断 JSON、严格实体（13 个） | — |
+| [test/view-schema.test.mjs](../test/view-schema.test.mjs) | view schema 与 answer-spec / 文档同步、`viewIssue` / `inspectAnswer`、白名单拷贝、`answerText`、截断 JSON、严格实体、重同步与严格 XML 校验（16 个） | — |
 | [test/fsrs.test.mjs](../test/fsrs.test.mjs) | FSRS-6 对拍 ts-fsrs 5.4.0 的黄金快照、旧数据迁移、确定性、非法评分（8 个） | — |
-| [test/lifecycle.test.mjs](../test/lifecycle.test.mjs) | 取消 / 终态、内存隐藏会话、anchor 提示词、watchJob / watchChanges、FSRS 暂停、`consumeOpen`、`updateQA` 白名单、preparing 自愈、历史日志扫描、descriptor、symlink 权限（15 个） | — |
+| [test/lifecycle.test.mjs](../test/lifecycle.test.mjs) | 取消 / 终态、隐藏子代理 UserMessage、删除备注与晚到回答竞态、watchJob reset、watchChanges、`pendingOpen` 单调序号、历史日志安全清理、junction 权限、descriptor 等（21 个） | — |
+| [test/svg-source.test.mjs](../test/svg-source.test.mjs) | SVG 命名空间 / 属性大小写 / 重复属性 / 未加引号属性 / 安全 style 清洗（8 个） | — |
+| [test/job-wait.test.mjs](../test/job-wait.test.mjs) | `waitForJob` 硬超时、流失败后轮询、瞬时失败重试、持续失败取消、delta/reset（4 个） | — |
+| [test/marks.test.mjs](../test/marks.test.mjs) | 标记最近匹配、选区裁剪、重叠合并（3 个） | — |
+| [test/change-stream.test.mjs](../test/change-stream.test.mjs) | `watchChanges` hello 游标与 reset 刷新规则（2 个） | — |
+| [test/bench.test.mjs](../test/bench.test.mjs) | bench 的字符串 / content-part 数组兼容（1 个） | — |
 
 ## 3. 装载与装配
 
@@ -194,7 +202,7 @@
 - **回收**：`MAX_SETTLED_JOBS = 50`；终态 job 超过 50 条时按 `finishedAt`（缺省 `updatedAt`）淘汰最旧的，并清掉对应 `jobListeners`。`dispose()` 结算运行中的 job（`error: 'cancelled'`）并通知、清空 `jobListeners` 与 `changeListeners`。
 - **`watchJob(input = {}, signal)`**（stream）：异步生成器，订阅一个 job 的增量文本。帧：
   - `{ type: 'open', job }`：初始快照（`publicJob`）；job 已终态时随后直接发终态帧并结束；
-  - `{ type: 'delta', delta, offset, reset, statusKey }`：增量文本；`reset: true` 表示整段替换（`delta` 是完整当前文本），否则 `delta` 追加到客户端已收文本；`offset` 是当前字符偏移；
+  - `{ type: 'delta', delta, offset, reset, statusKey }`：增量文本；`reset: true` 表示整段替换（`delta` 是完整当前文本；文本变短或以 `start` 帧重置后不再以旧文本开头时都会置 true），否则 `delta` 追加到客户端已收文本；`offset` 是当前字符偏移；
   - `{ type: 'done', status: 'done', result, error: null, offset }` 或 `{ type: 'error', status: 'error', result: null, error, offset }`：终态帧，发完即结束。
   - 帧之间按 60 ms 合并（`JOB_STREAM_COALESCE_MS`）。**客户端断开 / `dispose()` / signal abort 只取消订阅，不会取消 job**；要取消必须显式调 `cancelJob`。
 - **`watchChanges(input = {}, signal)`**（stream）：失效令牌流。先发 `{ type: 'hello', seq, reset }`；`since` 在 256 条环形缓冲内时回放 `{ type: 'change', seq, scope: 'home'|'topic', topicId?, at }` 且 `reset: false`，否则 `reset: true` 要求客户端重读。令牌不携带业务数据，只是「该重读」的提示。
@@ -321,7 +329,7 @@ return ctx.agents.create({ sessionId, meta: { origin: 'subagent', cwd: topicDir 
 **历史隐藏会话日志**（不在数据根目录下，而在 `<DSH_HOME>/sessions/`）：
 
 - v0.2.0 / v0.2.1（及 Host 不支持内存会话时的回退模式）产生的隐藏子代理日志位于 `<DSH_HOME>/sessions/<cwd 编码>/<sessionId>/session.v4.jsonl.zstd`。v0.2.2 起新隐藏子代理不写会话日志。
-- `src/host/session-logs.js`：`isLearningHiddenSessionHeader(header, topicsRoot)` 只匹配 `type: 'session'`、`origin: 'subagent'`、无 `parentSession`、`cwd` 恰为 `<topicsRoot>/<合法 topicId>` 的会话；`findLegacyLearningSessions({ sessionsRoot, topicsRoot })` 只读扫描（只检查内容全是会话日志文件的会话目录）；`cleanLegacyLearningSessions({ sessionsRoot, topicsRoot, apply })` 默认 `apply: false` 只统计，`apply: true` 才删，删除前 `realpath` 复核并拒绝 symlink / 非普通文件。
+- `src/host/session-logs.js`：`isLearningHiddenSessionHeader(header, topicsRoot)` 只匹配 `type: 'session'`、`origin: 'subagent'`、无 `parentSession`、`cwd` 恰为 `<topicsRoot>/<合法 topicId>` 的会话；`findLegacyLearningSessions({ sessionsRoot, topicsRoot })`（async）只读扫描，只检查内容全是 `session(.vN)?.jsonl(.zstd)?` 会话日志文件的目录，**逐个文件读 header**（`.zstd` 用流式解压只读到首行 / 64 KiB 上限）并只把匹配的日志文件放进 `matched[].files`；`cleanLegacyLearningSessions({ sessionsRoot, topicsRoot, apply })`（async）默认 `apply: false` 只统计，`apply: true` 才删，只删 `files` 里已校验的日志文件，删除前 `realpath` 复核并拒绝 symlink / 非普通文件；目录里还有其它文件时保留目录不 `rmdir`。
 - `scripts/clean-legacy-sessions.mjs`（`pnpm run clean:legacy-sessions`）：默认 dry-run；`--apply` 真删（**先完全退出 DSH**）；`--dsh-home <dir>` 覆盖数据目录；`--help`。
 - 插件**不会**自动删除这些日志，卸载也不删。
 
@@ -403,10 +411,11 @@ return ctx.agents.create({ sessionId, meta: { origin: 'subagent', cwd: topicDir 
 `toBlocks(objs, raw)` 的兜底：没有识别出任何块、但 `raw` 非空时，把整段原文变成一个 `{ t: 'text', md: raw.trim() }`。`parseAnswer(text)` 与 `inspectAnswer(text)` 共享同一份 `buildAnswerAnalysis`，`blocks` 计数 / `rawFallback` 一致：
 
 - `scan` 找到对象时不再做 raw 兜底；若已有完整对象且未闭合尾部能 `repair` 出一个 `t: 'text'` 对象，则只 salvage 这个 text 块。
-- `objs.length === 0` 且原文含 JSON 协议特征（`{` + `"t"` / `"kind"` / `"svg"` / `"steps"` / `"md"` / `"tex"` 等）时判为截断的 JSON 残片 → `blocks: []`、`rawFallback: false`（不再把半截 JSON 当正文保存）。
+- `scan` 逐个候选 `{` 尝试解析：说明文字里未闭合的 `{` 不会吞掉后面的合法 JSONL；未闭合的协议对象（以 `{"t":` 开头）才作为 `tail` 交给 `repair` 做流式 salvage。
+- `objs.length === 0` 且原文含协议块起始特征（`{` + `"t":` 或结尾的 `{"t"`）时判为截断的 JSON 残片 → `blocks: []`、`rawFallback: false`（普通 Markdown 里出现的 `"steps":` 等示例不会再误判）。
 - 只有纯文本（`scan` 无对象、且不像协议残片）才 raw 兜底成 text 块并置 `rawFallback: true`。
 
-`parseFirstObject(text)` 用于 `prepare` / 自测 / 批改的单个 JSON 对象。`inspectAnswer(text)` 只读地给出诊断：`dropped`（有 `t` 但未通过校验的块的 `index` + `reason`）、`ignored`（没有 `t` 的普通 JSON 对象，不计入 dropped）、`byKind`、`stepsPages` / `stepsOutOfRange`（3–7 页）、`svgSizes` / `svgOver12k`（12KB）、`svgBadXml` / `svgMissingViewBox` / `svgWidthHeight` / `svgBannedTags`、`textChars` / `textSentences`、`viewsOver2`。其中 `wellFormedSvg` 只认严格 XML 预定义实体 `&amp; &lt; &gt; &quot; &apos;`（大小写敏感）加数字实体；`&nbsp;` / `&AMP;` 计入 `svgBadXml`；根外非空白文本或第二个根也计入 `svgBadXml`。`ask` 在 `blocks` 为空时把第一条 `dropped.reason` 拼进错误文案；`scripts/bench-answers.mjs` 用同一份数据做报告。
+`parseFirstObject(text)` 用于 `prepare` / 自测 / 批改的单个 JSON 对象。`inspectAnswer(text)` 只读地给出诊断：`dropped`（有 `t` 但未通过校验的块的 `index` + `reason`）、`ignored`（没有 `t` 的普通 JSON 对象，不计入 dropped）、`byKind`、`stepsPages` / `stepsOutOfRange`（3–7 页）、`svgSizes` / `svgOver12k`（12KB）、`svgBadXml` / `svgMissingViewBox` / `svgWidthHeight` / `svgBannedTags`、`textChars` / `textSentences`、`viewsOver2`。其中 `wellFormedSvg` 只认严格 XML 预定义实体 `&amp; &lt; &gt; &quot; &apos;`（大小写敏感）加合法范围的数字字符引用；`&nbsp;` / `&AMP;` / `&#0;` 计入 `svgBadXml`；标签名按 XML 大小写敏感匹配，属性必须带引号，根外非空白文本或第二个根也计入 `svgBadXml`。`ask` 在 `blocks` 为空时把第一条 `dropped.reason` 拼进错误文案；`scripts/bench-answers.mjs` 用同一份数据做报告。
 
 ### 5.4 `quizzes`
 
@@ -494,7 +503,7 @@ return ctx.agents.create({ sessionId, meta: { origin: 'subagent', cwd: topicDir 
 { topicId: 't…' | null, ask?: '原话', at: 1766000000000, seq: 3 }
 ```
 
-`requestOpen(topicId, ask = '')` 把 `seq` 加一；`home()` 原样返回它；客户端用 `lastOpenSeq` 比较 `seq` 去重，第一次见到就把 `route` 切到对应主题（`ask` 作为 `initialAsk`）并 `layout.selectPanel('vibe-learning')`，随后调用 `consumeOpen({ seq })`。`consumeOpen` 返回 `{ pendingOpen, current }`：`seq` 匹配时返回并清空 Host 的 `pendingOpen`（**只消费一次**），不匹配时返回 `null` 且不清空。消费后刷新页面不会再跳回上次 `/learn` 的主题（`initialAsk` 的 `asked` 判断保证不会重复发同一句）。`pendingOpen` 仍只在内存里，DSH 重启后丢失。
+`requestOpen(topicId, ask = '')` 用 `VibeStore.openSeq` 独立单调计数器把 `seq` 加一（不依赖会被清空的 `pendingOpen`，所以每次 `consumeOpen` 后下一次仍严格递增）；`home()` 原样返回它；客户端用 `lastOpenSeq` 比较 `seq` 去重，第一次见到就把 `route` 切到对应主题（`ask` 作为 `initialAsk`）并 `layout.selectPanel('vibe-learning')`，随后调用 `consumeOpen({ seq })`。`consumeOpen` 返回 `{ pendingOpen, current }`：`seq` 匹配时返回并清空 Host 的 `pendingOpen`（**只消费一次**），不匹配时返回 `null` 且不清空。消费后刷新页面不会再跳回上次 `/learn` 的主题（`initialAsk` 的 `asked` 判断保证不会重复发同一句）。`pendingOpen` 仍只在内存里，DSH 重启后丢失。
 
 ## 6. 关键数据流
 
@@ -510,7 +519,7 @@ return ctx.agents.create({ sessionId, meta: { origin: 'subagent', cwd: topicDir 
 3. `refreshHome` 把 `{ homeData, dueCount }` 写进 UI store；若 `pendingOpen.seq` 变了，同时改 `route`、调 `layout.selectPanel('vibe-learning')`，并调 `consumeOpen({ seq })` 让 Host 清掉 `pendingOpen`。
 4. `MainPanel` 按 `route.kind` 渲染（内容包在 `VlErrorBoundary` 里）：`home` → `HomeView`；`topic` → `TopicView`（key 为 `topicId`）；`review` → `ReviewView`。
 5. `SidebarDot` 订阅同一个 store，`dueCount > 0` 时显示圆点。
-6. **失效流**：`api().watchChanges({ since? })` 先发 `hello`（`seq`、`reset`）再发 `change`。`hello.reset` 为 true → `refreshHome()`；`scope === 'home'` → `refreshHome()`；任何 change 都通过 `deps.subscribeTopic` 通知 `TopicView`（`topicId` 为空或匹配当前主题时 `refreshTopic()`）。断线后退避重连（800 ms 起、每次 +800 ms、上限 8 s）并带上最后的 `since`；`since` 在 256 条环形缓冲内时回放漏掉的 change，否则 `hello.reset: true` 要求整页重读。连续失败 3 次后也会 `refreshHome()`。
+6. **失效流**：`api().watchChanges({ since? })` 先发 `hello`（`seq`、`reset`）再发 `change`。**游标只在真正收到 `change` 帧（或 `hello.reset: true` 已触发全量重读）时推进**；`hello` 的 `seq` 是 Host 当前最高序号，若 `reset: false` 时提前把它写入 `since`，回放中途断线会漏掉尚未收到的 change。`hello.reset` 为 true → `refreshHome()` 并 `notifyTopic('')` 刷新当前主题；`scope === 'home'` → `refreshHome()`；任何 change 都通过 `deps.subscribeTopic` 通知 `TopicView`（`topicId` 为空或匹配当前主题时 `refreshTopic()`）。断线后退避重连（800 ms 起、每次 +800 ms、上限 8 s）并带上最后的 `since`；`since` 在 256 条环形缓冲内时回放漏掉的 change，否则 `hello.reset: true` 要求整页重读。连续失败 3 次后也会 `refreshHome()` 并通知当前主题刷新。
 7. Host 侧所有变更点都会 `publishChange`：`startJob` / `settleJob`（topic）、`createTopic`（home）、`deleteTopic`（home）、`setTopicModel` / `setTopicPermission`（topic）、`setSettings`（home）、`updateQA` / `deleteNote`（topic）、`addToReview`（topic）、`setReviewActive` / `rateReview` / `consumeOpen`（home）、`/learn` 命令（home）。
 
 ### 6.2 新建主题 + 立即回答
@@ -532,7 +541,7 @@ HomeView.start(q)
 
 同时并行跑着的 `prepareTopicJob`：
 
-- `buildTopicPrompt({ topic: initialTopic, question })` → `runAgent(..., includeWrite: false)`（有 read/search/fetch 工具）。
+- `buildTopicPrompt({ topic: current, question })`（`current` 是开始时重新读盘的最新主题，准备期间改的模型/权限本次生效）→ `runAgent(..., includeWrite: false)`（有 read/search/fetch 工具）。
 - 成功后 `parseFirstObject(text)`，用 `cleanString` 清洗并写回：`title`（≤40）、`scope`（≤300）、`brief`（≤12000）、`sources`（只收 `http(s)` 的 `url` 或绝对路径 `path`，最多 8 条；`note` ≤300）；`out.starters` 只在模型仍返回时兼容写入（≤4 条 × 200，`topic-spec.md` 已不再要求）。
 - 写入通过 `commitJobResult` 同步认领终态；`preparing` 不落盘，`settleJob` 在终态时给 `prepareCounts` 减一。`error` → `prepError = error.slice(0, 400)`；有输出但没解析到 JSON → `prepError = 'The topic preparation did not return valid JSON.'`；**取消不写 `prepError`**（不会出现 `prepError: 'cancelled'`）。
 - 它每次都在结束时重新 `loadTopic(initialTopic.id)` 再写（避免覆盖这段时间里 `ask` 保存的问答）。
@@ -668,9 +677,9 @@ submitQuestion(text, { thread: note.thread, anchor: note.anchor（只在 qas.len
 5. `computer` 模式：对 `file` 与 `realFile` **两个路径**都做检查：任一段命中 `SENSITIVE_SEGMENTS`（`.ssh`、`.gnupg`、`.aws`、`.azure`、`.kube`、`.docker`、`credentials`、`secrets`、`tokens`、`auth`、`cookies`）→ 抛错；`looksSensitive(file)` 命中 → 抛错。`looksSensitive` 看文件名：`.env` / `.env.*`、`id_rsa|id_ed25519|id_ecdsa|id_dsa`（后接 `.` 或结尾）、`*.pem|*.key|*.p12|*.pfx|*.jks|*.keystore`、含 `credential|secret|token|cookie|auth`。指向密钥的 symlink 也会被拦下。
 6. `statSync(realFile)`：必须是普通文件；`size > 512 * 1024` → 抛 `File is too large to read`；读 buffer，含 NUL（`0x00`）字节 → 抛 `Binary files are not supported`；返回 UTF-8 文本。
 
-`isDshSecret(file)`：`resolveDshHome()` 之内的路径，若 basename 是 `.env` / `.env.*` 或 `.credentials.yaml` / `.credentials.yml`，或相对路径匹配 `profiles/*/.env*`，或首段匹配 `credentials|secrets|tokens|auth`（后接 `/`、`.` 或结尾）→ 算密钥。
+`isDshSecret(file)`：对**词法路径和 realpath** 分别在 `resolveDshHome()` 的词法值与 realpath 两个基准下判断；若 basename 是 `.env` / `.env.*` 或 `.credentials.yaml` / `.credentials.yml`，或相对路径匹配 `profiles/*/.env*`，或首段匹配 `credentials|secrets|tokens|auth`（后接 `/`、`.` 或结尾）→ 算密钥。`DSH_HOME` 配成 junction / 短路径别名时也不会绕过。
 
-写入：`isWritableFile(topicDir, candidate)` = `path.resolve(topicDir, 'files', candidate)` 在 `topicDir/files` 之内且不等于该目录。`store.writeFile` 还会拒绝 `..` / `.` 路径段、清掉隐藏段（`cleanName` 丢弃以 `.` 开头的段）、限制 512 KiB，并校验 `files/` 与目标目录的 `realpath` 包含关系，然后用 `writeTextAtomic` 原子写。`store.readFile` / `resolveFile` 对读文件同理（`..` / `.` 直接 null，检查 `startsWith(base + path.sep)`，并校验文件 `realpath` 仍在 `files/` 的 `realpath` 内）。
+写入：`isWritableFile(topicDir, candidate)` = `path.resolve(topicDir, 'files', candidate)` 在 `topicDir/files` 之内且不等于该目录，并共用 `isValidWriteName`。`store.writeFile` 还会拒绝 `..` / `.` 路径段、Windows 非法文件名字符（`<>:"|?*`、控制字符、尾随点/空格、`CON`/`NUL` 等设备保留名）、清掉隐藏段（`cleanName` 丢弃以 `.` 开头的段）、限制 512 KiB，并校验 `files/` 与目标目录的 `realpath` 包含关系，然后用 `writeTextAtomic` 原子写。`store.readFile` / `resolveFile` 对读文件同理（`..` / `.` 直接 null，检查 `startsWith(base + path.sep)`，并校验文件 `realpath` 仍在 `files/` 的 `realpath` 内）。
 
 其它：
 
@@ -686,11 +695,12 @@ submitQuestion(text, { thread: note.thread, anchor: note.anchor（只在 qas.len
 - **job 不落盘**：DSH 重启后，进行中的回答丢失（已保存的问答不受影响）；`pendingOpen` 也只在内存里。
 - **`stepMemory` 不落盘**：分步图步数只在当前页面会话内保持（`Map`，键是 `qa.id + ':' + blockIndex`）；刷新整页回到第 1 步。
 - **取消竞态已修**：`cancelJobRecord` 同步结算终态并 `controller.abort()`；`AbortController.signal` 传给 `createHiddenAgent` → `createFromData` / `create`，创建完成后再次检查取消（不 `followup`，直接 `agent.cancel({ kind: 'user' })` + dispose），abort 监听与 `whenIdle` 后也会检查；取消 / abort 统一为 `Error('cancelled')`。`settleJob` 先到先得，`commitJobResult` 在无 `await` 的同步段里完成「认领 done + 落盘」，runner 晚到的结果无法覆盖终态或写库。
+- **备注删除竞态已修**：`deleteNote` 会取消同一主题、命中被删 thread 的运行中 `ask` job；`ask` 在同步提交段再次检查 thread 是否仍存在、`anchor.qa` / `retell.qa` 是否仍存在，已删备注不会被晚到的回答复活。
 - **`dispose()`** 用 `cancelJobRecord` 结算运行中的 job（`error: 'cancelled'`），通知并清空 `jobListeners` / `changeListeners`；`disposed` 在 `runAgent`、`commitJobResult`、`watchJob` / `watchChanges` 以及 runner 的 `catch` 里都会被读取。
 - **`jobs` 有上限**：终态 job 超过 `MAX_SETTLED_JOBS = 50` 时按 `finishedAt` 淘汰最旧的并清掉对应 `jobListeners`；运行中的 job 不计入；`agentJobs` 在 `runAgent` 的 `finally` 里删。
 - **`updateQA` 做白名单清洗**：`marks` / `qmarks` 最多 500 条（数字 `start` / `end`、`text` ≤4000）；`color` trim 后 ≤32；`blocks` patch 只能对已有 `draw` 块切换 `kept`，不能替换 svg 或其它块内容。
 - **`home()` 的 2.5 s 全量读盘只在无失效流时发生**：有 `watchChanges` 时由变更推送触发 `refreshHome`；没有流（旧 Host）才退回 2.5 s 轮询。`listTopics` 仍是全量读盘，主题很多时是首要优化点。
-- **流式断流不等于取消**：`watchJob` / `watchChanges` 的 `dispose()` / signal abort 只取消订阅；客户端 `waitForJob` 在流异常时退回 `pollJob`，15 分钟超时会显式 `cancelJob`。`watchChanges` 断线按退避重连并带 `since`，超出 256 条环形缓冲时 `hello.reset` 要求整页重读。
+- **流式断流不等于取消**：`watchJob` / `watchChanges` 的 `dispose()` / signal abort 只取消订阅；客户端 `waitForJob` 有独立硬超时（流静默也会触发），流异常时退回 `pollJob` 并容忍连续瞬时失败，超时 / 连续失败放弃时显式 `cancelJob`。`watchChanges` 断线按退避重连并带 `since`，游标只在收到 change 或 `hello.reset` 全量刷新后推进，超出 256 条环形缓冲时 `hello.reset` 要求整页重读。
 - **删除是软删除**：主题整个目录挪到 `_deleted/<时间>-<id>/`（同毫秒重名加随机后缀）；备注只写一份 `_deleted/<时间>-<id>-<随机>-notes.json`，不删来源文件；被删问答的复习项只是 `active: false`，`qaId` 被删的 `quizzes` 会被删掉。
 - **没有迁移框架**：`schema: 1` 只写不读，字段变更要自己兼容旧数据（`loadTopic` 只兜底数组 / 对象缺省）；复习项缺 `fsrs` 时由 `cardFromReviewItem` 在读取时迁移，不写回磁盘直到下次评分。
 - **隐藏会话日志**：v0.2.2 起新隐藏子代理用内存 `ArraySessionData`，不写 `<DSH_HOME>/sessions/`；旧版本 / 回退模式留下的日志不会自动删除，需显式运行 `pnpm run clean:legacy-sessions`（先退出 DSH，`--apply` 才删）。

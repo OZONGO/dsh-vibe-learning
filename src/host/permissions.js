@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
+import { isValidWriteName } from './store.js'
 
 const SENSITIVE_SEGMENTS = new Set([
   '.ssh', '.gnupg', '.aws', '.azure', '.kube', '.docker',
@@ -31,15 +32,22 @@ function looksSensitive(file) {
 }
 
 function isDshSecret(file) {
-  const home = norm(resolveDshHome())
-  const f = norm(file)
-  if (!isInside(f, home)) return false
-  const rel = path.relative(home, f).replace(/\\/g, '/')
-  const base = path.basename(f).toLowerCase()
-  if (base === '.env' || base.startsWith('.env.')) return true
-  if (base === '.credentials.yaml' || base === '.credentials.yml') return true
-  if (/^profiles\/[^/]+\/\.env(\.|$)/i.test(rel)) return true
-  if (/^(credentials|secrets|tokens|auth)(\/|\.|$)/i.test(rel)) return true
+  const lexicalHome = norm(resolveDshHome())
+  const resolvedHome = realpathOrNull(lexicalHome)
+  const homes = resolvedHome && norm(resolvedHome) !== lexicalHome ? [lexicalHome, norm(resolvedHome)] : [lexicalHome]
+  const resolvedFile = realpathOrNull(file)
+  const targets = resolvedFile && norm(resolvedFile) !== norm(file) ? [norm(file), norm(resolvedFile)] : [norm(file)]
+  for (const f of targets) {
+    for (const home of homes) {
+      if (!isInside(f, home)) continue
+      const rel = path.relative(home, f).replace(/\\/g, '/')
+      const base = path.basename(f).toLowerCase()
+      if (base === '.env' || base.startsWith('.env.')) return true
+      if (base === '.credentials.yaml' || base === '.credentials.yml') return true
+      if (/^profiles\/[^/]+\/\.env(\.|$)/i.test(rel)) return true
+      if (/^(credentials|secrets|tokens|auth)(\/|\.|$)/i.test(rel)) return true
+    }
+  }
   return false
 }
 
@@ -114,7 +122,7 @@ export function readAllowed(topic, topicDir, candidate) {
 export function isWritableFile(topicDir, candidate) {
   const base = path.resolve(topicDir, 'files')
   const file = path.resolve(base, String(candidate ?? ''))
-  return isInside(file, base) && file !== base
+  return isInside(file, base) && file !== base && isValidWriteName(candidate)
 }
 
 export function displayPath(file) {

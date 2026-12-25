@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { VibeStore, nowIso, randomId } from './store.js'
 import { buildAskPrompt, buildGradePrompt, buildSelfTestPrompt, buildTopicPrompt } from './prompt.js'
 import { LEARN_SYSTEM_PROMPT } from './prompt.js'
@@ -35,7 +36,8 @@ function cleanModel(model) {
 
 function cleanAnchor(anchor) {
   if (!anchor || typeof anchor !== 'object' || Array.isArray(anchor)) return null
-  const text = typeof anchor.text === 'string' ? anchor.text.trim().slice(0, 2000) : ''
+  const rawText = typeof anchor.text === 'string' ? anchor.text.trim() : ''
+  const text = rawText.slice(0, 2000)
   if (!text) return null
   const out = { text }
   const qa = cleanString(anchor.qa, 80)
@@ -44,6 +46,9 @@ function cleanAnchor(anchor) {
   const end = Number(anchor.end)
   if (Number.isFinite(start)) out.start = Math.max(0, Math.floor(start))
   if (Number.isFinite(end)) out.end = Math.max(out.start ?? 0, Math.floor(end))
+  // The stored passage is capped at 2000 chars; keep the saved range consistent
+  // with that cap so highlights do not fall back to the first duplicate match.
+  if (rawText.length > text.length && out.start != null) out.end = out.start + text.length
   return out
 }
 
@@ -243,7 +248,7 @@ export class VibeLearningService {
     }
   }
 
-  startJob(type, topicId, runner) {
+  startJob(type, topicId, runner, meta = {}) {
     const id = randomId('j')
     const controller = new AbortController()
     const job = {
@@ -260,6 +265,7 @@ export class VibeLearningService {
       updatedAt: Date.now(),
       finishedAt: null,
       controller,
+      ...(meta && typeof meta === 'object' ? meta : {}),
     }
     this.jobs.set(id, job)
     if (type === 'prepare') this.prepareCounts.set(topicId, (this.prepareCounts.get(topicId) || 0) + 1)
@@ -383,7 +389,12 @@ export class VibeLearningService {
         throw new Error('cancelled')
       }
 
+      // DSH's durable UserMessage requires a stable id and role. Passing a bare
+      // `{ content, source }` object makes the model request lack `role: 'user'`
+      // and every hidden-agent turn fails (or the message is rejected).
       handle.agent.followup({
+        id: randomUUID(),
+        role: 'user',
         content: [{ type: 'text', text: prompt }],
         source: { kind: 'user' },
       })
@@ -505,11 +516,14 @@ export class VibeLearningService {
   }
 
   async prepareTopicJob(job, initialTopic, question) {
-    const prompt = buildTopicPrompt({ topic: initialTopic, question })
+    // Settings can change while preparation is running; use the latest saved
+    // model / permission selection for the actual runAgent call.
+    const current = this.store.loadTopic(initialTopic.id) || initialTopic
+    const prompt = buildTopicPrompt({ topic: current, question })
     let text = ''
     let error = ''
     try {
-      const result = await this.runAgent(job, { topic: initialTopic, prompt, includeWrite: false })
+      const result = await this.runAgent(job, { topic: current, prompt, includeWrite: false })
       text = result.text
     } catch (e) {
       error = e?.message || String(e)
@@ -620,10 +634,11 @@ export class VibeLearningService {
     if (!q) throw new Error('Question is required')
     const cleanAn = cleanAnchor(anchor)
     const cleanRe = cleanRetell(retell)
+    const threadStr = String(thread || '')
     const jobId = this.startJob('ask', topicId, async (job) => {
       const fresh = this.store.loadTopic(topicId)
       if (!fresh) throw new Error('Topic not found')
-      const threadStr = String(thread || '')
+      const threadExisted = !!threadStr && fresh.qas.some((x) => (x.thread || '') === threadStr)
       const prompt = buildAskPrompt({ topic: fresh, question: q, thread: threadStr, anchor: cleanAn, retell: cleanRe, card: !!card })
       const { text, sessionId, selection } = await this.runAgent(job, { topic: fresh, prompt, includeWrite: true })
       if (job.cancelled || job.status !== 'running') throw new Error('cancelled')
@@ -636,6 +651,13 @@ export class VibeLearningService {
       const committed = this.commitJobResult(job, () => {
         const saved = this.store.loadTopic(topicId)
         if (!saved) throw new Error('Topic not found')
+        // A note (or the answer it quotes) can be deleted while the model is
+        // running. Never resurrect a deleted note thread with a late answer.
+        if (threadStr && threadExisted && !saved.qas.some((x) => (x.thread || '') === threadStr)) {
+          throw new Error('cancelled')
+        }
+        if (cleanAn?.qa && !saved.qas.some((x) => x.id === cleanAn.qa)) throw new Error('cancelled')
+        if (cleanRe?.qa && !saved.qas.some((x) => x.id === cleanRe.qa)) throw new Error('cancelled')
         const qa = {
           id: randomId('q'),
           at: nowIso(),
@@ -660,7 +682,7 @@ export class VibeLearningService {
       })
       if (!committed) throw new Error('cancelled')
       return out || {}
-    })
+    }, { thread: threadStr })
     return { jobId }
   }
 
@@ -715,7 +737,7 @@ export class VibeLearningService {
       while (!aborted && !this.disposed && !signal?.aborted) {
         if (job.text !== lastText || job.statusKey !== lastStatusKey) {
           const current = job.text
-          const reset = current.length < offset
+          const reset = current.length < offset || !current.startsWith(lastText)
           const delta = reset ? current : current.slice(offset)
           offset = current.length
           lastText = current
@@ -783,6 +805,21 @@ export class VibeLearningService {
   }
 
   deleteNote({ topicId, ids }) {
+    const before = this.store.loadTopic(topicId)
+    if (!before) throw new Error('Topic not found')
+    const remove = new Set((Array.isArray(ids) ? ids : []).map(String))
+    const affectedThreads = new Set(
+      before.qas
+        .filter((qa) => remove.has(qa.id) && typeof qa.thread === 'string' && qa.thread)
+        .map((qa) => qa.thread),
+    )
+    if (affectedThreads.size) {
+      for (const job of this.jobs.values()) {
+        if (job.topicId === topicId && job.status === 'running' && job.type === 'ask' && affectedThreads.has(job.thread)) {
+          this.cancelJobRecord(job)
+        }
+      }
+    }
     const topic = this.store.deleteQas(topicId, ids)
     this.publishChange('topic', topicId)
     return { topic: this.decorateTopic(topic) }
@@ -891,12 +928,20 @@ export class VibeLearningService {
         if (job.cancelled || job.status !== 'running') throw new Error('cancelled')
         const obj = parseFirstObject(text)
         const graded = new Map((Array.isArray(obj?.results) ? obj.results : []).map((r) => [String(r?.id ?? ''), r]))
+        // Do not silently grade short answers by string equality when the model
+        // failed to return a usable grading object: fail the job so the learner
+        // can retry instead of receiving a false wrong answer.
+        for (const { q } of shortQuestions) {
+          const r = graded.get(q.id)
+          if (!r || typeof r.correct !== 'boolean') {
+            throw new Error('The model did not return valid self-test grades')
+          }
+        }
         for (const { q, learner } of shortQuestions) {
           const r = graded.get(q.id)
-          const correct = r ? r.correct === true : learner.trim().toLowerCase() === q.answer.trim().toLowerCase()
           results.push({
             id: q.id,
-            correct,
+            correct: r.correct,
             feedback: cleanString(r?.feedback, 800) || (q.explanation || ''),
           })
         }

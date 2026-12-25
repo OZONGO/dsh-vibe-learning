@@ -1,6 +1,9 @@
 import { scan, repair, toBlocks, VIEW_KINDS, answerText } from '../shared/parse.js'
 import { pickStarters } from '../shared/starters.js'
-import { repairSvgSource, svgWithNamespace } from '../shared/svg-source.js'
+import { repairSvgSource, svgWithNamespace, sanitizeSvgStyle } from '../shared/svg-source.js'
+import { waitForJob, unwrap, sleep } from '../shared/job-wait.js'
+import { nextChangeCursor, changeFrameNeedsTopicRefresh } from '../shared/change-stream.js'
+import { plainText, locateMark, trimRange, mergeMarks } from '../shared/marks.js'
 import { createClientRemoteContribution, REMOTE_NAMESPACE } from '../host/remote.js'
 import { zh, en } from './dictionary.js'
 
@@ -21,9 +24,8 @@ window.__ModuleLoader__.load({
     /* ------------------------------------------------------------------ */
 
     const cls = (...parts) => parts.filter(Boolean).join(' ')
-    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
     const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
-    const plain = (text) => String(text ?? '').replace(/\s+/g, ' ').trim()
+    const plain = plainText
     const short = (text, n) => {
       const t = plain(text)
       return t.length > n ? t.slice(0, n) + '…' : t
@@ -41,85 +43,6 @@ window.__ModuleLoader__.load({
       if (sec < 172800) return '1d'
       const d = new Date(value)
       return `${d.getMonth() + 1}/${d.getDate()}`
-    }
-
-    function unwrap(response) {
-      if (response === undefined || response === null) throw new Error('The learning service returned no response')
-      if (response.ok === false) throw new Error(response.error?.message || 'The learning service refused the request')
-      return response.value
-    }
-
-    const JOB_WAIT_TIMEOUT = 15 * 60 * 1000
-
-    // Wait for a learning job. Preferred path is the Typert mode:'stream' watchJob
-    // incremental stream (delta text + terminal frame); a stream failure or an older
-    // host without watchJob transparently falls back to pollJob polling. A timeout
-    // cancels the Host job so it cannot finish in the background and write a
-    // duplicate answer after the learner has moved on.
-    async function waitForJob(api, jobId, onTick) {
-      const started = Date.now()
-      const timedOut = async () => {
-        try { await api().cancelJob({ jobId }) } catch { /* job may already be gone */ }
-        const err = new Error('Timed out waiting for the model')
-        err.code = 'timeout'
-        return err
-      }
-      const terminal = (status, result, error) => {
-        if (status === 'done') return result
-        const err = new Error(error || 'cancelled')
-        err.code = error || 'error'
-        throw err
-      }
-      let text = ''
-      let statusKey = 'thinking'
-      let outcome = null
-      if (typeof api()?.watchJob === 'function') {
-        let handle = null
-        try {
-          handle = api().watchJob({ jobId })
-          for await (const frame of handle) {
-            if (Date.now() - started > JOB_WAIT_TIMEOUT) {
-              try { handle.dispose?.() } catch { /* ignore */ }
-              throw await timedOut()
-            }
-            if (!frame || typeof frame !== 'object') continue
-            if (frame.type === 'open' && frame.job) {
-              text = frame.job.text || ''
-              statusKey = frame.job.statusKey || statusKey
-              if (onTick) onTick(frame.job)
-              if (frame.job.status !== 'running') {
-                outcome = { status: frame.job.status, result: frame.job.result, error: frame.job.error }
-                break
-              }
-            } else if (frame.type === 'delta') {
-              if (frame.reset) text = frame.delta || ''
-              else text = (text || '') + (frame.delta || '')
-              statusKey = frame.statusKey || statusKey
-              if (onTick) onTick({ id: jobId, status: 'running', text, statusKey, result: null, error: null })
-            } else if (frame.type === 'done') {
-              outcome = { status: 'done', result: frame.result, error: null }
-              break
-            } else if (frame.type === 'error') {
-              outcome = { status: 'error', result: null, error: frame.error }
-              break
-            }
-          }
-        } catch (e) {
-          if (e && e.code === 'timeout') throw e
-          // Stream failure (carrier lost / host without stream support): polling
-          // below resolves the job's real state instead of guessing from the error.
-        }
-      }
-      if (outcome) return terminal(outcome.status, outcome.result, outcome.error)
-      for (;;) {
-        if (Date.now() - started > JOB_WAIT_TIMEOUT) throw await timedOut()
-        const job = unwrap(await api().pollJob({ jobId }))
-        text = job.text || text
-        statusKey = job.statusKey || statusKey
-        if (onTick) onTick(job)
-        if (job.status !== 'running') return terminal(job.status, job.result, job.error)
-        await sleep(380)
-      }
     }
 
     // Slow safety-net polling interval used only when the invalidation stream is unavailable.
@@ -261,7 +184,7 @@ window.__ModuleLoader__.load({
         'select', 'option', 'template', 'portal', 'frame', 'frameset', 'applet',
       ])
       const bannedAttrs = new Set([
-        'src', 'srcset', 'srcdoc', 'formaction', 'action', 'background', 'poster', 'dynsrc', 'lowsrc', 'ping',
+        'src', 'srcset', 'srcdoc', 'formaction', 'action', 'background', 'poster', 'dynsrc', 'lowsrc', 'ping', 'xml:base',
       ])
       const prefix = 'vl' + (++svgSeq) + '-'
       const idMap = new Map()
@@ -276,8 +199,8 @@ window.__ModuleLoader__.load({
         el.setAttribute('id', next)
       }
       const rewrite = (value) => {
-        let next = value
-        next = next.replace(/url\(\s*['"]?#([^'")\s]+)['"]?\s*\)/g, (m, id) => (idMap.has(id) ? `url(#${idMap.get(id)})` : m))
+        let next = value.trim()
+        next = next.replace(/url\(\s*['"]?#([^'")\s]+)['"]?\s*\)/gi, (m, id) => (idMap.has(id) ? `url(#${idMap.get(id)})` : m))
         next = next.replace(/^#([^\s]+)$/, (m, id) => (idMap.has(id) ? `#${idMap.get(id)}` : m))
         return next
       }
@@ -293,16 +216,22 @@ window.__ModuleLoader__.load({
         }
         for (const attr of [...el.attributes]) {
           const name = attr.name.toLowerCase()
-          const value = String(attr.value ?? '')
+          let value = String(attr.value ?? '')
           if (name.startsWith('on') || bannedAttrs.has(name)) {
             el.removeAttribute(attr.name)
             continue
+          }
+          if (name === 'style') {
+            const cleaned = sanitizeSvgStyle(value)
+            if (!cleaned) { el.removeAttribute(attr.name); continue }
+            value = cleaned
+            el.setAttribute(attr.name, value)
           }
           if ((name === 'href' || name === 'xlink:href') && !value.trim().startsWith('#')) {
             el.removeAttribute(attr.name)
             continue
           }
-          if (/javascript\s*:/i.test(value) || /data\s*:/i.test(value)) {
+          if (/(?:^|[\s('":])(?:javascript|data|vbscript)\s*:/i.test(value)) {
             el.removeAttribute(attr.name)
             continue
           }
@@ -693,6 +622,11 @@ window.__ModuleLoader__.load({
       const safe = useMemo(() => layer ? sanitizeSvg(block.svg) : '', [block.svg])
       const total = Math.max(1, steps.length)
       const current = Math.max(0, Math.min(total - 1, index))
+      const currentStep = steps[current] || {}
+      const stepSafe = useMemo(
+        () => !layer && typeof currentStep.svg === 'string' ? sanitizeSvg(currentStep.svg) : '',
+        [layer, currentStep.svg],
+      )
       const setStep = (n) => {
         const v = Math.max(0, Math.min(total - 1, n))
         if (stepKey) stepMemory.set(stepKey, v)
@@ -718,14 +652,13 @@ window.__ModuleLoader__.load({
       }, [current, safe, layer])
 
       const hasCaption = steps.some((step) => step && typeof step.md === 'string' && step.md.trim())
-      const currentStep = steps[current] || {}
       return h('div', { className: 'vl-view vl-steps' },
         block.title ? h('div', { className: 'vl-view-title' }, block.title) : null,
         hasCaption && currentStep.md ? h('div', { className: 'vl-step-caption' }, renderMarkdown(currentStep.md, 'step')) : null,
         layer
           ? h('div', { className: 'vl-svg-wrap', ref: rootRef, dangerouslySetInnerHTML: { __html: safe } })
-          : (currentStep && typeof currentStep.svg === 'string'
-              ? h('div', { className: 'vl-svg-wrap', dangerouslySetInnerHTML: { __html: sanitizeSvg(currentStep.svg) } })
+          : (stepSafe
+              ? h('div', { className: 'vl-svg-wrap', dangerouslySetInnerHTML: { __html: stepSafe } })
               : null),
         h('div', { className: 'vl-steps-bar' },
           h('button', { type: 'button', className: 'vl-btn small', disabled: current === 0, onClick: () => setStep(current - 1) }, '←'),
@@ -916,6 +849,9 @@ window.__ModuleLoader__.load({
       const models = arr(group?.models)
       const modelInfo = models.find((m) => m.id === modelId)
       const efforts = arr(modelInfo?.reasoning?.efforts)
+      const providerMissing = !!provider && !groups.some((g) => g.id === provider)
+      const modelMissing = !!modelId && !models.some((m) => m.id === modelId)
+      const effortMissing = !!effort && !efforts.some((e) => e.id === effort)
 
       const chooseProvider = (value) => {
         setProvider(value)
@@ -969,13 +905,16 @@ window.__ModuleLoader__.load({
               h('label', null, t('topic.model')),
               h('select', { className: 'vl-select', value: provider, onChange: (e) => chooseProvider(e.target.value) },
                 h('option', { value: '' }, t('topic.modelDefault')),
+                providerMissing ? h('option', { key: '__missing_provider', value: provider }, provider + ' — ' + t('topic.modelUnavailableOption')) : null,
                 groups.map((g) => h('option', { key: g.id, value: g.id }, g.name || g.id)),
               ),
               provider ? h('select', { className: 'vl-select', value: modelId, onChange: (e) => { setModelId(e.target.value); setEffort(''); setSaved(false) } },
+                modelMissing ? h('option', { key: '__missing_model', value: modelId }, modelId + ' — ' + t('topic.modelUnavailableOption')) : null,
                 models.map((m) => h('option', { key: m.id, value: m.id }, m.name || m.id)),
               ) : null,
               provider ? h('select', { className: 'vl-select', value: effort, onChange: (e) => { setEffort(e.target.value); setSaved(false) } },
                 h('option', { value: '' }, t('topic.auto')),
+                effortMissing ? h('option', { key: '__missing_effort', value: effort }, effort + ' — ' + t('topic.modelUnavailableOption')) : null,
                 efforts.map((e) => h('option', { key: e.id, value: e.id }, e.name || e.id)),
               ) : null,
             ),
@@ -1118,7 +1057,7 @@ window.__ModuleLoader__.load({
             role: 'button',
             tabIndex: 0,
             onClick: () => store.set({ route: { kind: 'topic', topicId: topic.id, page: '', focusQa: '' } }),
-            onKeyDown: (e) => { if (e.key === 'Enter') store.set({ route: { kind: 'topic', topicId: topic.id, page: '', focusQa: '' } }) },
+            onKeyDown: (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) store.set({ route: { kind: 'topic', topicId: topic.id, page: '', focusQa: '' } }) },
           },
             h('div', { className: 'vl-card-title' }, topic.title),
             h('div', { className: 'vl-card-text' }, topic.preparing ? t('home.preparing') : (topic.prepError ? t('home.prepError') + ' · ' + topic.scope : (topic.last || topic.scope))),
@@ -1159,18 +1098,7 @@ window.__ModuleLoader__.load({
       return r.toString().length
     }
 
-    function locate(full, mark) {
-      if (!mark) return null
-      let a = Number(mark.start)
-      let b = Number(mark.end)
-      if (!Number.isFinite(a) || !Number.isFinite(b) || a < 0 || b < a) return null
-      if (plain(full.slice(a, b)) !== plain(mark.text)) {
-        a = full.indexOf(String(mark.text ?? ''))
-        if (a < 0) return null
-        b = a + String(mark.text).length
-      }
-      return [a, b]
-    }
+    const locate = locateMark
 
     function wrapRange(root, start, end, make) {
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
@@ -1256,14 +1184,6 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function trimRange(full, start, end) {
-      let a = Math.min(start, end)
-      let b = Math.max(start, end)
-      while (a < b && /\s/.test(full[a])) a++
-      while (b > a && /\s/.test(full[b - 1])) b--
-      return [a, b]
-    }
-
     /* ------------------------------------------------------------------ */
     /* self-test                                                           */
     /* ------------------------------------------------------------------ */
@@ -1290,7 +1210,7 @@ window.__ModuleLoader__.load({
           const out = await waitForJob(deps.api, res.jobId, (job) => { if (job.statusKey) setStatusKey(job.statusKey) })
           setQuiz(out.quiz)
         } catch (e) {
-          setError(e?.message || t('topic.quizFailed'))
+          setError(t('topic.quizFailed'))
         }
         setLoading(false)
       }, [deps, topic.id, qa.id, t])
@@ -1332,7 +1252,10 @@ window.__ModuleLoader__.load({
         ),
         h('p', { className: 'vl-small vl-muted', style: { margin: '2px 0 0' } }, t('topic.selfTestIntro')),
         loading ? h('p', { className: 'vl-status' }, t('topic.job' + (statusKey === 'writing' ? 'Writing' : statusKey === 'researching' ? 'Researching' : 'Thinking')) + '…') : null,
-        error ? h('p', { className: 'vl-error' }, error) : null,
+        error ? h('div', { className: 'vl-row' },
+          h('p', { className: 'vl-error vl-grow' }, error),
+          !loading && !quiz ? h('button', { type: 'button', className: 'vl-btn small', onClick: generate }, t('common.retry')) : null,
+        ) : null,
         quiz ? h('div', null,
           quiz.questions.map((q) => {
             const result = results?.find((r) => r.id === q.id)
@@ -1374,7 +1297,7 @@ window.__ModuleLoader__.load({
     /* one Q&A                                                             */
     /* ------------------------------------------------------------------ */
 
-    function QAArticle({ qa, topic, t, deps, activeNote, isRetellPage, focus, focusMark, draftAnchor, onRefresh, onToast, onOpenFile }) {
+    function QAArticle({ qa, topic, t, deps, activeNote, isRetellPage, focus, focusMark, focusToken, draftAnchor, onRefresh, onToast, onOpenFile }) {
       const qRef = useRef(null)
       const aRef = useRef(null)
       const hostRef = useRef(null)
@@ -1417,7 +1340,7 @@ window.__ModuleLoader__.load({
           else hostRef.current.scrollIntoView({ block: 'start', behavior: 'smooth' })
         }, 80)
         return () => window.clearTimeout(timer)
-      }, [focus, focusMark])
+      }, [focus, focusMark, focusToken])
 
       const toggleKeep = async (blockIndex) => {
         const blocks = arr(qa.blocks).map((block, i) => {
@@ -1509,6 +1432,9 @@ window.__ModuleLoader__.load({
       const models = arr(group?.models)
       const modelInfo = models.find((m) => m.id === modelId)
       const efforts = arr(modelInfo?.reasoning?.efforts)
+      const providerMissing = !!provider && !groups.some((g) => g.id === provider)
+      const modelMissing = !!modelId && !models.some((m) => m.id === modelId)
+      const effortMissing = !!effort && !efforts.some((e) => e.id === effort)
 
       const chooseProvider = (value) => {
         setProvider(value)
@@ -1566,13 +1492,16 @@ window.__ModuleLoader__.load({
           h('label', null, t('topic.model')),
           h('select', { className: 'vl-select', value: provider, onChange: (e) => chooseProvider(e.target.value) },
             h('option', { value: '' }, t('topic.modelDefault')),
+            providerMissing ? h('option', { key: '__missing_provider', value: provider }, provider + ' — ' + t('topic.modelUnavailableOption')) : null,
             groups.map((g) => h('option', { key: g.id, value: g.id }, g.name || g.id)),
           ),
           provider ? h('select', { className: 'vl-select', value: modelId, onChange: (e) => { setModelId(e.target.value); setEffort('') } },
+            modelMissing ? h('option', { key: '__missing_model', value: modelId }, modelId + ' — ' + t('topic.modelUnavailableOption')) : null,
             models.map((m) => h('option', { key: m.id, value: m.id }, m.name || m.id)),
           ) : null,
           provider ? h('select', { className: 'vl-select', value: effort, onChange: (e) => setEffort(e.target.value) },
             h('option', { value: '' }, t('topic.auto')),
+            effortMissing ? h('option', { key: '__missing_effort', value: effort }, effort + ' — ' + t('topic.modelUnavailableOption')) : null,
             efforts.map((e) => h('option', { key: e.id, value: e.id }, e.name || e.id)),
           ) : null,
           h('button', { type: 'button', className: 'vl-btn small', disabled: busy === 'model', onClick: saveModel }, busy === 'model' ? t('common.saving') : t('common.save')),
@@ -1633,6 +1562,12 @@ window.__ModuleLoader__.load({
     function MapModal({ open, topic, t, currentPage = '', onClose, onNavigate }) {
       const scrollRef = useRef(null)
       const panRef = useRef(null)
+      useEffect(() => {
+        if (!open) return
+        const onKey = (e) => { if (e.key === 'Escape') onClose?.() }
+        window.addEventListener('keydown', onKey)
+        return () => window.removeEventListener('keydown', onKey)
+      }, [open, onClose])
       if (!open) return null
       const BW = 240
       const GX = 48
@@ -1722,6 +1657,7 @@ window.__ModuleLoader__.load({
           },
           onPointerUp: () => { panRef.current = null; scrollRef.current?.classList.remove('vl-panning') },
           onPointerCancel: () => { panRef.current = null; scrollRef.current?.classList.remove('vl-panning') },
+          onLostPointerCapture: () => { panRef.current = null; scrollRef.current?.classList.remove('vl-panning') },
         },
           hasQas
             ? h('div', { className: 'vl-mm', style: { width: width + 'px', height: height + 'px' } },
@@ -1829,6 +1765,7 @@ window.__ModuleLoader__.load({
     function NoteCard({ note, qas, pending, active, isDraft, t, onOpen, onActivate, onDelete, onAsk, onCancel, onOpenFile }) {
       const [arm, setArm] = useState(false)
       const [follow, setFollow] = useState('')
+      const [sending, setSending] = useState(false)
       const timer = useRef(0)
       useEffect(() => () => window.clearTimeout(timer.current), [])
       const askDelete = () => {
@@ -1839,11 +1776,18 @@ window.__ModuleLoader__.load({
           timer.current = window.setTimeout(() => setArm(false), 4000)
         }
       }
-      const send = () => {
+      const send = async () => {
         const text = follow.trim()
-        if (!text || pending) return
-        setFollow('')
-        onAsk(text)
+        if (!text || pending || sending) return
+        setSending(true)
+        try {
+          const ok = await onAsk(text)
+          if (ok !== false) setFollow('')
+        } catch {
+          /* keep the follow-up text for retry */
+        } finally {
+          setSending(false)
+        }
       }
       const bodyClick = (e) => {
         if (e.target.closest && e.target.closest('textarea,button,select,a,input')) return
@@ -1870,11 +1814,12 @@ window.__ModuleLoader__.load({
         hasBody ? h('div', { className: 'vl-note-body' }, body, pendingBody) : null,
         pending ? null : h('textarea', {
           className: 'vl-textarea vl-note-input', rows: 2, placeholder: t('topic.placeholderNote'), value: follow,
+          disabled: sending,
           onChange: (e) => setFollow(e.target.value),
           onKeyDown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); send() } },
         }),
         h('div', { className: 'vl-note-foot' },
-          !pending ? h('button', { type: 'button', className: 'vl-btn small primary vl-note-send', disabled: !follow.trim(), onClick: send }, t('common.send')) : null,
+          !pending ? h('button', { type: 'button', className: 'vl-btn small primary vl-note-send', disabled: !follow.trim() || sending, onClick: send }, t('common.send')) : null,
           isDraft && !pending ? h('button', { type: 'button', className: 'vl-btn small ghost', onClick: onCancel }, t('common.cancel')) : null,
           !isDraft ? h('button', { type: 'button', className: cls('vl-btn small ghost', arm && 'danger'), onClick: askDelete }, arm ? t('common.confirmDelete') : t('common.delete')) : null,
         ),
@@ -1898,6 +1843,7 @@ window.__ModuleLoader__.load({
       const [page, setPageState] = useState(initialPage || '')
       const [focusQa, setFocusQa] = useState(initialFocus || '')
       const [focusMark, setFocusMark] = useState(null)
+      const [focusSeq, setFocusSeq] = useState(0)
       const [pending, setPending] = useState(null)
       const [input, setInput] = useState('')
       const [retellDraft, setRetellDraft] = useState(null)
@@ -1909,7 +1855,9 @@ window.__ModuleLoader__.load({
       const [fileModal, setFileModal] = useState(null)
       const [toolbar, setToolbar] = useState(null)
       const [toast, setToast] = useState('')
+      const [noteDelArm, setNoteDelArm] = useState('')
       const toastTimer = useRef(0)
+      const noteDelTimer = useRef(0)
       const mainRef = useRef(null)
       const railRef = useRef(null)
       const composerRef = useRef(null)
@@ -1918,6 +1866,7 @@ window.__ModuleLoader__.load({
       const pendingRef = useRef(pending)
       pendingRef.current = pending
       const initialAskRef = useRef(false)
+      const cancelRequestedRef = useRef(false)
       // Monotonic request generation: a slow getTopic response from before a newer
       // refresh (or from a previous topic) can never overwrite fresher state.
       const refreshSeq = useRef(0)
@@ -1990,6 +1939,35 @@ window.__ModuleLoader__.load({
         if (root) root.scrollTop = 0
       }, [page])
 
+      useEffect(() => {
+        const el = composerRef.current
+        if (!el) return
+        el.style.height = 'auto'
+        el.style.height = Math.min(160, el.scrollHeight + 2) + 'px'
+      }, [input])
+
+      useEffect(() => {
+        const root = mainRef.current?.closest?.('.vl-root')
+        if (!root) return
+        const onScroll = () => setToolbar(null)
+        root.addEventListener('scroll', onScroll, { passive: true })
+        return () => root.removeEventListener('scroll', onScroll)
+      }, [topicId, topic?.id])
+
+      useEffect(() => {
+        if (!fileModal) return
+        const onKey = (e) => { if (e.key === 'Escape') setFileModal(null) }
+        window.addEventListener('keydown', onKey)
+        return () => window.removeEventListener('keydown', onKey)
+      }, [fileModal])
+
+      useEffect(() => {
+        setNoteDelArm('')
+        window.clearTimeout(noteDelTimer.current)
+      }, [page])
+
+      useEffect(() => () => window.clearTimeout(noteDelTimer.current), [])
+
       const retellFor = useCallback((thread) => {
         const stored = retellOf(topic, thread)
         if (stored) return stored
@@ -2037,6 +2015,9 @@ window.__ModuleLoader__.load({
         setPageState(thread || '')
         setFocusQa(focus || '')
         setFocusMark(mark || null)
+        setFocusSeq((n) => n + 1)
+        setNoteDelArm('')
+        window.clearTimeout(noteDelTimer.current)
         setActiveNote(null)
         setToolbar(null)
       }, [])
@@ -2079,9 +2060,9 @@ window.__ModuleLoader__.load({
 
       const submitQuestion = useCallback(async (rawText, opts = {}) => {
         const question = String(rawText ?? '').trim()
-        if (!question || pendingRef.current) return
+        if (!question || pendingRef.current) return false
         const thread = opts.thread != null ? opts.thread : pageRef.current
-        if (thread === '~r') return
+        if (thread === '~r') return false
         // A draft note's passage lives in local state until its first QA is saved;
         // fall back to it so a first ask (or a retry) still carries the anchor.
         const anchor = opts.anchor || anchorFor(thread) || null
@@ -2091,10 +2072,15 @@ window.__ModuleLoader__.load({
         if (!opts.fromCard) setInput('')
         if (!opts.fromCard && opts.thread && opts.thread !== pageRef.current) navigateTo(thread)
         const initial = { question, thread, anchor, retell, jobId: '', text: '', statusKey: 'thinking' }
+        cancelRequestedRef.current = false
         setPending(initial)
         try {
           const res = await deps.call('ask', { topicId, question, thread, anchor, retell, card: !!opts.card })
           setPending((prev) => prev ? { ...prev, jobId: res.jobId } : prev)
+          if (cancelRequestedRef.current) {
+            cancelRequestedRef.current = false
+            try { await deps.call('cancelJob', { jobId: res.jobId }) } catch { /* best effort */ }
+          }
           const out = await waitForJob(deps.api, res.jobId, (job) => {
             setPending((prev) => prev ? { ...prev, text: job.text || '', statusKey: job.statusKey || prev.statusKey } : prev)
           })
@@ -2106,15 +2092,18 @@ window.__ModuleLoader__.load({
           await refreshTopic()
           deps.refreshHome()
           if (!opts.fromCard && out?.qaId) setFocusQa(out.qaId)
+          return true
         } catch (e) {
+          cancelRequestedRef.current = false
           const code = e?.code || e?.message || ''
           const cancelled = code === 'cancelled'
           setPending(null)
           if (!cancelled) {
             setError(e?.message || t('common.jobFailed'))
-            setInput((prev) => prev || question)
+            if (!opts.fromCard) setInput((prev) => prev || question)
           }
           showToast(cancelled ? t('common.cancelled') : (e?.message || t('common.jobFailed')))
+          return false
         }
       }, [deps, topicId, retellFor, anchorFor, navigateTo, refreshTopic, showToast, t])
 
@@ -2129,7 +2118,7 @@ window.__ModuleLoader__.load({
 
       const stopPending = async () => {
         const jobId = pending?.jobId
-        if (!jobId) return
+        if (!jobId) { cancelRequestedRef.current = true; return }
         try { await deps.call('cancelJob', { jobId }) } catch { /* best effort */ }
       }
 
@@ -2181,14 +2170,19 @@ window.__ModuleLoader__.load({
         if (!qa) { setToolbar(null); return }
         const marks = arr(info.in === 'q' ? qa.qmarks : qa.marks)
         let markIndex = -1
+        let canMerge = false
         for (let i = 0; i < marks.length; i++) {
           const loc = locate(info.full, marks[i])
-          if (loc && !(loc[1] <= a || loc[0] >= b)) { markIndex = i; break }
+          if (loc && !(loc[1] <= a || loc[0] >= b)) {
+            if (markIndex < 0) markIndex = i
+            if (!(loc[0] === a && loc[1] === b)) canMerge = true
+          }
         }
         const rect = info.rect
         setToolbar({
           info: { ...info, start: a, end: b, text: info.full.slice(a, b) },
           markIndex,
+          canMerge,
           top: Math.max(8, rect.top - 44),
           left: Math.max(8, Math.min(window.innerWidth - 220, rect.left + rect.width / 2 - 80)),
         })
@@ -2262,14 +2256,7 @@ window.__ModuleLoader__.load({
           return
         }
         if (action === 'mark') {
-          let a = info.start
-          let b = info.end
-          const keep = []
-          for (const m of arr(qa[key])) {
-            if (m.end < a || m.start > b) keep.push(m)
-            else { a = Math.min(a, m.start); b = Math.max(b, m.end) }
-          }
-          const next = keep.concat([{ start: a, end: b, text: info.full.slice(a, b) }]).sort((x, y) => x.start - y.start)
+          const next = mergeMarks(arr(qa[key]), info.full, info.start, info.end).marks
           try {
             await deps.call('updateQA', { topicId, qaId: qa.id, patch: { [key]: next } })
             await refreshTopic()
@@ -2290,7 +2277,7 @@ window.__ModuleLoader__.load({
 
       const notesForPage = currentQAs.flatMap((qa) => notesOn(topic, qa.id))
       const railNotes = notesForPage.slice()
-      if (draft && draft.anchor && !railNotes.some((n) => n.thread === draft.thread)) {
+      if (draft && draft.anchor && currentQAs.some((qa) => qa.id === draft.anchor.qa) && !railNotes.some((n) => n.thread === draft.thread)) {
         railNotes.push({ thread: draft.thread, anchor: draft.anchor })
       }
       const tocKids = (thread) => {
@@ -2370,7 +2357,20 @@ window.__ModuleLoader__.load({
                           return src ? h('button', { type: 'button', className: 'vl-btn small', onClick: () => navigateTo(src.thread || '', src.id) }, t('topic.relatedTo', { q: short(src.q, 40) })) : null
                         })(),
                         currentHead ? h(ColorSelect, { key: page, value: currentHead.color || '', onChange: setPageColor, t }) : null,
-                        currentHead ? h('button', { type: 'button', className: 'vl-btn small danger', onClick: () => deleteCurrentNote(page) }, t('common.delete')) : null,
+                        currentHead ? h('button', {
+                          type: 'button', className: 'vl-btn small danger',
+                          onClick: () => {
+                            if (noteDelArm === page) {
+                              setNoteDelArm('')
+                              window.clearTimeout(noteDelTimer.current)
+                              deleteCurrentNote(page)
+                            } else {
+                              setNoteDelArm(page)
+                              window.clearTimeout(noteDelTimer.current)
+                              noteDelTimer.current = window.setTimeout(() => setNoteDelArm(''), 5000)
+                            }
+                          },
+                        }, noteDelArm === page ? t('common.confirmDelete') : t('common.delete')) : null,
                       ),
                     ),
               ) : null,
@@ -2392,6 +2392,7 @@ window.__ModuleLoader__.load({
                 isRetellPage: isRetell,
                 focus: focusQa === qa.id,
                 focusMark: focusQa === qa.id ? focusMark : null,
+                focusToken: focusSeq,
                 draftAnchor: draft && draft.anchor && draft.anchor.qa === qa.id ? draft : null,
                 onRefresh: refreshTopic,
                 onToast: showToast,
@@ -2454,8 +2455,8 @@ window.__ModuleLoader__.load({
         h(MapModal, { open: mapOpen, topic, t, currentPage: page, onClose: () => setMapOpen(false), onNavigate: (thread, qa, mark) => { setMapOpen(false); navigateTo(thread, qa || '', mark || null) } }),
         toolbar ? h('div', { className: 'vl-toolbar', style: { top: toolbar.top, left: toolbar.left }, onMouseDown: (e) => e.preventDefault() },
           toolbar.info.in === 'a' ? h('button', { type: 'button', onClick: () => toolbarAction('note') }, t('topic.newNote')) : null,
-          toolbar.markIndex >= 0 ? h('button', { type: 'button', onClick: () => toolbarAction('unmark') }, t('topic.unmark'))
-            : h('button', { type: 'button', onClick: () => toolbarAction('mark') }, t('topic.mark')),
+          toolbar.markIndex >= 0 ? h('button', { type: 'button', onClick: () => toolbarAction('unmark') }, t('topic.unmark')) : null,
+          toolbar.markIndex < 0 || toolbar.canMerge ? h('button', { type: 'button', onClick: () => toolbarAction('mark') }, t('topic.mark')) : null,
         ) : null,
         fileModal ? h('div', { className: 'vl-modal-mask', onClick: () => setFileModal(null) },
           h('div', { className: 'vl-modal', onClick: (e) => e.stopPropagation() },
@@ -2487,8 +2488,10 @@ window.__ModuleLoader__.load({
       const [ratingBusy, setRatingBusy] = useState(false)
       const [done, setDone] = useState(false)
       const [fileModal, setFileModal] = useState(null)
+      const loadSeq = useRef(0)
 
       const load = useCallback(async () => {
+        const seq = ++loadSeq.current
         setLoading(true)
         setError('')
         setDone(false)
@@ -2499,15 +2502,25 @@ window.__ModuleLoader__.load({
             deps.call('listDue', { limit: 5 }),
             deps.call('listDue', { limit: 50, paused: true }).catch(() => null),
           ])
+          if (seq !== loadSeq.current) return
           setData(res)
           if (paused) setPausedData(paused)
         } catch (e) {
+          if (seq !== loadSeq.current) return
           setError(e?.message || t('review.loadFailed'))
+        } finally {
+          if (seq === loadSeq.current) setLoading(false)
         }
-        setLoading(false)
       }, [deps, t])
 
       useEffect(() => { load() }, [load])
+
+      useEffect(() => {
+        if (!fileModal) return
+        const onKey = (e) => { if (e.key === 'Escape') setFileModal(null) }
+        window.addEventListener('keydown', onKey)
+        return () => window.removeEventListener('keydown', onKey)
+      }, [fileModal])
 
       const items = arr(data?.items)
       const item = items[index] || null
@@ -2583,7 +2596,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'vl-topic-title' }, t('review.title')),
           h('button', { type: 'button', className: 'vl-btn small', onClick: () => { setShowPaused((v) => !v); setRevealed(false) } },
             showPaused ? t('review.hidePaused') : t('review.showPaused') + (pausedCount ? ' (' + pausedCount + ')' : '')),
-          h('button', { type: 'button', className: 'vl-btn small', onClick: load }, t('common.retry')),
+          h('button', { type: 'button', className: 'vl-btn small', disabled: loading || ratingBusy, onClick: load }, t('common.retry')),
         ),
         error ? h('div', { className: 'vl-banner error' }, error) : null,
         loading ? h('p', { className: 'vl-status' }, t('common.loading')) : null,
@@ -2833,11 +2846,14 @@ window.__ModuleLoader__.load({
                   if (!alive) { try { changeHandle?.dispose?.() } catch { /* ignore */ } break }
                   if (!frame || typeof frame !== 'object') continue
                   if (frame.type === 'hello') {
-                    since = frame.seq
                     failures = 0
-                    if (frame.reset) refreshHome()
+                    if (changeFrameNeedsTopicRefresh(frame)) {
+                      since = nextChangeCursor(since, frame)
+                      refreshHome()
+                      notifyTopic('')
+                    }
                   } else if (frame.type === 'change') {
-                    since = frame.seq
+                    since = nextChangeCursor(since, frame)
                     if (frame.scope === 'home') refreshHome()
                     notifyTopic(frame.topicId || '')
                   }
@@ -2847,7 +2863,10 @@ window.__ModuleLoader__.load({
               }
               if (!alive) break
               failures++
-              if (failures >= 3) { try { await refreshHome() } catch { /* ignore */ } }
+              if (failures >= 3) {
+                try { await refreshHome() } catch { /* ignore */ }
+                notifyTopic('')
+              }
               await sleep(Math.min(8000, 800 * failures))
             }
           })().catch(() => { /* stream loop ended */ })
@@ -2863,6 +2882,9 @@ window.__ModuleLoader__.load({
           offTrail()
           offRow()
           offPanel()
+          if (window.__vlStore === store) {
+            try { delete window.__vlStore } catch { window.__vlStore = undefined }
+          }
         }
       })
       try {
@@ -2870,6 +2892,9 @@ window.__ModuleLoader__.load({
       } catch (error) {
         await ui.dispose()
         await unmountRemote()
+        if (window.__vlStore === store) {
+          try { delete window.__vlStore } catch { window.__vlStore = undefined }
+        }
         throw error
       }
       return async () => {

@@ -38,7 +38,7 @@ const sessionsRoot = path.join(dshHome, 'sessions')
 const topicsRoot = path.join(dshHome, 'data', 'vibe-learning', 'topics')
 const apply = process.argv.includes('--apply')
 
-const summary = cleanLegacyLearningSessions({ sessionsRoot, topicsRoot, apply })
+const summary = await cleanLegacyLearningSessions({ sessionsRoot, topicsRoot, apply })
 const mb = (bytes) => (bytes / (1024 * 1024)).toFixed(2) + ' MB'
 
 process.stdout.write(`DSH_HOME: ${dshHome}\n`)

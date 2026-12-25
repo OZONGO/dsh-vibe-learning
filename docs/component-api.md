@@ -37,10 +37,10 @@ window.__ModuleLoader__.load({
 | --- | --- |
 | 文案 | `const t = ctx.locale.bind(NS)`；`tr = t`；`ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'vibe-learning: dictionaries')` |
 | 样式 | `ctx.effect(() => installStyles(), 'vibe-learning: styles')`（`<style id="vl-styles">`，cleanup 时移除） |
-| UI store | `const store = createUiStore()`；`window.__vlStore = store` |
+| UI store | `const store = createUiStore()`；`window.__vlStore = store`（cleanup 时若仍指向它则删除） |
 | 远程 | `const unmountRemote = await ctx.remote.$mount(createClientRemoteContribution())`（来自 `src/host/remote.js`，与 Host 注册的是同一份 `REMOTE_DESCRIPTORS`） |
 | 依赖注入 | `ctx.inject(['remote.vibeLearning', 'remote.models', 'slots', 'locale', 'layout'], (child) => { ... })` |
-| 刷新与失效流 | 进入 inject 回调后 `refreshHome()` 一次。`api().watchChanges` 存在时接入失效流（断线退避重连、带 `since`）：`hello.reset` 或 `scope === 'home'` 时 `refreshHome()`，任何 change 经 `subscribeTopic` 通知 `TopicView`；没有流（旧 Host）时才 `setInterval(refreshHome, 2500)` 兜底 |
+| 刷新与失效流 | 进入 inject 回调后 `refreshHome()` 一次。`api().watchChanges` 存在时接入失效流（断线退避重连、带 `since`）：`hello.reset` 或 `scope === 'home'` 时 `refreshHome()`，`hello.reset` 与任何 change 经 `subscribeTopic` 通知 `TopicView`；游标只在收到 change 或 `hello.reset: true` 后推进（`nextChangeCursor`），连续失败 3 次后也 `refreshHome()` + 通知当前主题；没有流（旧 Host）时才 `setInterval(refreshHome, 2500)` 兜底 |
 
 `ctx.inject` 回调里构建的 `deps` 见 § 3.1，然后注册三个 slot：
 
@@ -50,7 +50,7 @@ window.__ModuleLoader__.load({
 | `sidebar.panellist` | `{ name: 'sidebar.panellist', id: 'vibe-learning', order: 2, label: () => t('nav'), locale: NS }` | `SidebarIcon` | 侧边栏「学习」入口 |
 | `sidebar.panellist.trailing` | `{ name: 'sidebar.panellist.trailing', id: 'vibe-learning', order: 2, locale: NS }` | `SidebarDot` | 「学习」右侧的待复习圆点 |
 
-注册方式：`child.slots.inject(slotName, () => child.slots.register(options, Component))`，返回注销函数；cleanup 里三个都调，并清 fallback 定时器、`changeHandle?.dispose?.()`、`topicListeners.clear()`。`apply` 失败时 `ui.dispose()` + `unmountRemote()` 后抛出；成功返回 async cleanup（先 `ui.dispose()` 再 `unmountRemote()`）。
+注册方式：`child.slots.inject(slotName, () => child.slots.register(options, Component))`，返回注销函数；cleanup 里三个都调，并清 fallback 定时器、`changeHandle?.dispose?.()`、`topicListeners.clear()`，以及删除 `window.__vlStore`（仍指向本实例时）。`apply` 失败时 `ui.dispose()` + `unmountRemote()` 后抛出；成功返回 async cleanup（先 `ui.dispose()` 再 `unmountRemote()`）。
 
 `createClientRemoteContribution()`（`src/host/remote.js` 导出）直接返回 `{ package: REMOTE_PACKAGE, descriptors: REMOTE_DESCRIPTORS }`：Host 的 `typert.register` 与客户端 `ctx.remote.$mount` 消费的是**同一份** descriptor，客户端不再手抄第二份方法表。
 
@@ -75,7 +75,7 @@ unary descriptor 的形状（stream 只多 `mode` / `cancellation`）：
 两个小工具：
 
 - `unwrap(response)`：`null` / `undefined` → 抛 `The learning service returned no response`；`response.ok === false` → 抛 `response.error?.message || 'The learning service refused the request'`；否则返回 `response.value`。
-- `waitForJob(api, jobId, onTick)`：优先 `api().watchJob({ jobId })` 流式增量——`open` 帧给初始 `job`（已终态直接结束），`delta` 帧按 `reset` 整段替换或追加并累积 `text`、更新 `statusKey`，`done` / `error` 帧收尾；流异常、提前结束或旧 Host 没有 `watchJob` 时退回每 **380 ms** `api().pollJob({ jobId })` 轮询兜底。`status === 'done'` 返回 `job.result`；`status === 'error'` 抛 `Error(job.error || 'cancelled')` 并设 `err.code = job.error || 'error'`。超过 15 分钟先调 `api().cancelJob({ jobId })`（防止 Host 后台跑完写库），再抛 `err.code = 'timeout'` 的 `Timed out waiting for the model`。**关闭 / 放弃 watchJob 流不会取消 Host 的 job**；要取消必须 `cancelJob`。
+- `waitForJob(api, jobId, onTick, options?)`（[src/shared/job-wait.js](../src/shared/job-wait.js)）：优先 `api().watchJob({ jobId })` 流式增量——`open` 帧给初始 `job`（已终态直接结束），`delta` 帧按 `reset` 整段替换或追加并累积 `text`、更新 `statusKey`，`done` / `error` 帧收尾；流异常、提前结束或旧 Host 没有 `watchJob` 时退回每 **380 ms** `api().pollJob({ jobId })` 轮询兜底。`status === 'done'` 返回 `job.result`；`status === 'error'` 抛 `Error(job.error || 'cancelled')` 并设 `err.code = job.error || 'error'`。**硬超时**（默认 15 分钟；流静默也会触发）到点先释放流句柄、调 `api().cancelJob({ jobId })`（防止 Host 后台跑完写库），再抛 `err.code = 'timeout'` 的 `Timed out waiting for the model`。`pollJob` 单次瞬时失败不立即放弃，连续失败达到 `maxPollFailures`（默认 5）才先 `cancelJob` 再抛最后错误。`options` 的 `timeoutMs` / `pollIntervalMs` / `maxPollFailures` 仅用于测试调小。**关闭 / 放弃 watchJob 流不会取消 Host 的 job**；要取消必须 `cancelJob`。
 
 ## 3. 运行时依赖对象
 
@@ -123,7 +123,7 @@ unary descriptor 的形状（stream 只多 `mode` / `cancellation`）：
 ### 3.3 t 与 locale
 
 - `t = ctx.locale.bind('vibeLearning')`；`t(key, params?)` 用 `params` 填 `{name}` 占位符（例如 `t('home.questionCount', { n })`、`t('topic.retellOf', { q })`、`t('topic.savedFiles', { name })`、`t('review.source', { title })`）。
-- 字典在 [src/client/dictionary.js](../src/client/dictionary.js)：`zh` 与 `en` 各 267 个 key，key 集合必须一致（当前一致）。key 命名：`home.*`、`topic.*`、`review.*`、`common.*`、`toast.*`、`settings.*`、`sidebar.*`，另有 `nav`、`title`。9 个颜色名称用 `topic.color.<key>`（与 `PALETTE` 的 key 对应）。`home.starter.0–99` 是 100 道首页示例题目（中英各 100 条）。v0.2.2 新增 `common.crash`、`topic.correctAnswer` 与 `review.pause` / `resume` / `paused` / `showPaused` / `hidePaused` / `noPaused` / `pausedHint`。
+- 字典在 [src/client/dictionary.js](../src/client/dictionary.js)：`zh` 与 `en` 各 268 个 key，key 集合必须一致（当前一致）。key 命名：`home.*`、`topic.*`、`review.*`、`common.*`、`toast.*`、`settings.*`、`sidebar.*`，另有 `nav`、`title`。9 个颜色名称用 `topic.color.<key>`（与 `PALETTE` 的 key 对应）。`home.starter.0–99` 是 100 道首页示例题目（中英各 100 条）。v0.2.2 新增 `common.crash`、`topic.correctAnswer` 与 `review.pause` / `resume` / `paused` / `showPaused` / `hidePaused` / `noPaused` / `pausedHint`；本次新增 `topic.modelUnavailableOption`。
 - `locale/zh.json` / `locale/en.json` 是**插件元数据**（插件页的标题与描述），与 UI 字典无关。
 - 非组件辅助函数（如 `InstanceBlock` 里的行注、`Blocks` 里的 saved 按钮）用模块级 `tr`，它在 `apply` 里被赋值为同一个 `t`。
 
@@ -137,7 +137,7 @@ unary descriptor 的形状（stream 只多 `mode` / `cancellation`）：
 | `HomeSettingsDialog` | `{ t, deps, onClose }` | 新主题默认模型 / 默认权限弹窗 |
 | `ModelCard` | `{ model, onOpen, t }` | 一张「思维模型」卡 |
 | `TopicView` | `{ topicId, initialPage, initialFocus, initialAsk, deps, t, store }` | 主题页：顶栏、目录、主栏、备注栏、输入框、地图、设置、资料 |
-| `QAArticle` | `{ qa, topic, t, deps, activeNote, isRetellPage, focus, focusMark, draftAnchor, onRefresh, onToast, onOpenFile }` | 一条问答（问题 + blocks + 操作按钮 + 自测面板） |
+| `QAArticle` | `{ qa, topic, t, deps, activeNote, isRetellPage, focus, focusMark, focusToken, draftAnchor, onRefresh, onToast, onOpenFile }` | 一条问答（问题 + blocks + 操作按钮 + 自测面板） |
 | `SelfTestPanel` | `{ open, qa, topic, t, deps, onRefresh, onToast, onClose }` | 自测的生成、作答、批改 |
 | `SettingsPanel` | `{ topic, t, deps, onRefresh, onToast }` | 主题模型 / 权限 / 来源 |
 | `FilesPanel` | `{ open, topic, t, deps, onOpenFile }` | 资料文件列表 |
@@ -185,7 +185,7 @@ unary descriptor 的形状（stream 只多 `mode` / `cancellation`）：
 
 - state：`catalog`、`loaded`、`provider`、`modelId`、`effort`、`mode`、`folders`、`folderInput`、`busy`、`saved`、`error`。
 - 挂载时 `Promise.all([deps.call('getSettings').catch(() => null), deps.modelsApi().catalog().then(unwrap).catch(() => ({ groups: [] }))])`，回填六个值后 `loaded = true`。
-- 派生：`groups = catalog.groups`、`group = groups.find(id === provider)`、`models = group.models`、`efforts = modelInfo.reasoning.efforts`。
+- 派生：`groups = catalog.groups`、`group = groups.find(id === provider)`、`models = group.models`、`efforts = modelInfo.reasoning.efforts`；若已保存的 `provider` / `modelId` / `effort` 不在目录里，各自补一个 `topic.modelUnavailableOption` 的当前值 option（避免视觉显示成首项、保存却仍提交隐藏旧值）。
 - `chooseProvider(value)`：清空时清 modelId / effort；否则取该 provider 第一个 model 的 id 和 `reasoning.defaultEffort`。
 - `addFolder(v)` 去重；`pickFolder()` 只在 `deps.pickDirectory` 存在时渲染 `…` 按钮。
 - `save()`：`defaultModel = provider && modelId ? { provider, model: modelId, ...(effort ? { reasoningEffort: effort } : {}) } : null`；`deps.call('setSettings', { defaultModel, defaultPermission: { mode, folders } })`；成功后显示 `settings.saved`，不自动关闭。
@@ -195,8 +195,8 @@ unary descriptor 的形状（stream 只多 `mode` / `cancellation`）：
 
 `TopicView({ topicId, initialPage = '', initialFocus = '', initialAsk = '', deps, t, store })` —— 最大的组件。
 
-**state**：`topic`、`loading`、`error`、`page`、`focusQa`、`focusMark`、`pending`、`input`、`retellDraft`、`draft`、`activeNote`、`settingsOpen`、`filesOpen`、`mapOpen`、`fileModal`、`toolbar`、`toast`。
-**refs**：`toastTimer`、`mainRef`、`railRef`、`composerRef`、`pageRef`、`pendingRef`、`initialAskRef`、`refreshSeq`、`activeTopicRef`。
+**state**：`topic`、`loading`、`error`、`page`、`focusQa`、`focusMark`、`focusSeq`、`pending`、`input`、`retellDraft`、`draft`、`activeNote`、`settingsOpen`、`filesOpen`、`mapOpen`、`fileModal`、`toolbar`、`toast`、`noteDelArm`。
+**refs**：`toastTimer`、`noteDelTimer`、`mainRef`、`railRef`、`composerRef`、`pageRef`、`pendingRef`、`initialAskRef`、`cancelRequestedRef`、`refreshSeq`、`activeTopicRef`。
 
 **效果（useEffect）**
 
@@ -208,8 +208,10 @@ unary descriptor 的形状（stream 只多 `mode` / `cancellation`）：
 6. `deps.subscribeTopic`：Host 的 change 帧（`topicId` 为空或匹配当前主题）→ `refreshTopic()`。
 7. 备注卡片定位：`railRef` 里每个 `[data-note-thread]` 按主栏 `.vl-cm[data-thread]` 的 top 对齐；`position: absolute` 才做；按高度防重叠（间距 10），被选中的卡片往上推；写 `rail.style.minHeight`。
 8. 选中/工具条：`main` 的 `onMouseUp` / `onKeyUp`（Shift）/ `onClick` 驱动（见下）。
+9. `input` 变：正文输入框高度自适应到最多 160px（与首页一致）。
+10. `.vl-root` 滚动：清空 `toolbar`，避免固定定位的工具条悬空；`page` 变：复位 `noteDelArm` 并清计时器；`fileModal` 打开时 `Escape` 关闭；卸载时清计时器。
 
-**派生值**：`currentQAs = pageQAs(topic, page)`、`currentRetell = retellFor(page)`、`currentAnchor = anchorFor(page)`、`currentHead = currentQAs.find(q => q.anchor || q.retell)`、`isRetell = !!currentRetell`、`railNotes`（当前页所有 `notesOn` + 草稿）、`tocKids/tocItem`、`rootStarters`（`!page && !currentQAs.length && !pending` 时的 `topic.starters`；点击只 `setInput(starter)` 并 `composerRef.current?.focus()`，不发送）、`pageTitle`、`placeholder`（复述页用 `topic.placeholderRetell`）、`composerDisabled = !!pending || page === '~r'`、`pendingHere`。
+**派生值**：`currentQAs = pageQAs(topic, page)`、`currentRetell = retellFor(page)`、`currentAnchor = anchorFor(page)`、`currentHead = currentQAs.find(q => q.anchor || q.retell)`、`isRetell = !!currentRetell`、`railNotes`（当前页所有 `notesOn` + 仅当草稿的 `anchor.qa` 属于当前页时才加入的 `draft`）、`tocKids/tocItem`、`rootStarters`（`!page && !currentQAs.length && !pending` 时的 `topic.starters`；点击只 `setInput(starter)` 并 `composerRef.current?.focus()`，不发送）、`pageTitle`、`placeholder`（复述页用 `topic.placeholderRetell`）、`composerDisabled = !!pending || page === '~r'`、`pendingHere`。
 
 **useCallback 辅助**：`retellFor(thread)`（先 `retellOf(topic, thread)`，再 `retellDraft`）、`anchorFor(thread)`、`parentFor(thread)`、`pathFor(thread)`、`labelFor(thread)`。
 
@@ -218,13 +220,13 @@ unary descriptor 的形状（stream 只多 `mode` / `cancellation`）：
 | 函数 | 行为 |
 | --- | --- |
 | `refreshTopic()` | `const seq = ++refreshSeq.current` → `deps.call('getTopic', { topicId })`；仅当 `seq === refreshSeq.current && activeTopicRef.current === topicId` 才 `setTopic` / `setError`；过期响应一律丢弃 |
-| `navigateTo(thread, focus = '', mark = null)` | 设 `page` / `focusQa` / `focusMark`，清 `activeNote` / `toolbar` |
+| `navigateTo(thread, focus = '', mark = null)` | 设 `page` / `focusQa` / `focusMark`，递增 `focusSeq`（同一问答重复跳转也会重新滚动），清 `noteDelArm` / `activeNote` / `toolbar` |
 | `submitQuestion(rawText, opts = {})` | 见下 |
-| `stopPending()` | `deps.call('cancelJob', { jobId: pending.jobId })`（失败忽略） |
+| `stopPending()` | 有 `pending.jobId` → `deps.call('cancelJob', { jobId })`（失败忽略）；`jobId` 尚未返回时置 `cancelRequestedRef.current = true`，`ask` 返回后立即补发 `cancelJob`，不会静默无效 |
 | `openRetell(qaId)` | 已有复述页 → 跳过去；有同 qa 的 `retellDraft` → 跳过去；否则新 `thread`、`setRetellDraft({ thread, retell: { qa: qaId } })`、`navigateTo(thread)`、60 ms 后聚焦输入框 |
 | `openFile(name)` | `readFile` → `setFileModal({ name, text })`；失败 toast |
 | `setPageColor(value)` | `ColorSelect` 的 `onChange`：该页第一个带 `anchor` / `retell` 的问答 `updateQA({ patch: { color: value } })`（空值传 `null`）→ `refreshTopic()` |
-| `deleteCurrentNote(thread)` | `notePages(topic, thread)` 收集所有子孙 thread → 所有 qaId → `deleteNote` → 回父页（`~r` → `''`）→ 刷新 → toast `toast.noteDeleted` |
+| `deleteCurrentNote(thread)` | `notePages(topic, thread)` 收集所有子孙 thread → 所有 qaId → `deleteNote` → 回父页（`~r` → `''`）→ 刷新 → toast `toast.noteDeleted`。备注整页页头的删除按钮也走两击确认（`noteDelArm` 5 秒复位，第一次点击显示 `common.confirmDelete`） |
 | `checkSelection()` | 见下 |
 | `toolbarAction(action)` | `'note'` / `'mark'` / `'unmark'`，见下 |
 
@@ -234,22 +236,22 @@ unary descriptor 的形状（stream 只多 `mode` / `cancellation`）：
 opts = { thread?, anchor?, retell?, card?, fromCard? }
 ```
 
-- `question = String(rawText ?? '').trim()`；空或 `pendingRef.current` 存在 → 返回；`thread === '~r'` → 返回。
+- `question = String(rawText ?? '').trim()`；空或 `pendingRef.current` 存在 → 返回 `false`；`thread === '~r'` → 返回 `false`。成功返回 `true`，失败/取消返回 `false`（供 `NoteCard` 决定是否清空追问草稿）。
 - `thread = opts.thread != null ? opts.thread : pageRef.current`；**`anchor = opts.anchor || anchorFor(thread) || null`**（首问 / 重试也能带草稿 anchor）；`retell = opts.retell || retellFor(thread) || null`。
 - 清 toolbar / error；非 `fromCard` 时清 `input`；非 fromCard 且换页 → `navigateTo(thread)`。
 - `pending = { question, thread, anchor, retell, jobId: '', text: '', statusKey: 'thinking' }`。
-- `await deps.call('ask', { topicId, question, thread, anchor, retell, card: !!opts.card })` → 写 `pending.jobId` → `waitForJob(deps.api, jobId, onTick)`：`onTick` 把 `job.text` / `job.statusKey` 写进 pending。
+- `await deps.call('ask', { topicId, question, thread, anchor, retell, card: !!opts.card })` → 写 `pending.jobId`；若等待 RPC 返回期间点过停止（`cancelRequestedRef`）立即 `cancelJob` → `waitForJob(deps.api, jobId, onTick)`：`onTick` 把 `job.text` / `job.statusKey` 写进 pending。
 - 成功：`setPending(null)` → **此时才**清属于该 thread 的 `draft` / `retellDraft`（`fromCard` 时 `setDraft(null)` 也在这一步）→ `refreshTopic()` → `deps.refreshHome()` → 非 fromCard 且有 `qaId` → `setFocusQa(qaId)`。
-- 失败 / 取消：`cancelled = (e.code || e.message) === 'cancelled'`；`setPending(null)`；**`draft` / `retellDraft` 保留**（重试不会写孤儿 thread）；非取消时设 `error` 并把问题放回 `input`；`showToast(cancelled ? t('common.cancelled') : …)`。
+- 失败 / 取消：`cancelled = (e.code || e.message) === 'cancelled'`；`setPending(null)`；**`draft` / `retellDraft` 保留**（重试不会写孤儿 thread）；非取消时设 `error`，且只有非 `fromCard` 才把问题放回主页 `input`（备注卡片的追问由 `NoteCard` 保留在卡片自己的输入框里）；`showToast(cancelled ? t('common.cancelled') : …)`。
 
 `checkSelection()`（工具条）：
 
 - `selectionInfo()` 给出 `{ qaId, in: 'q'|'a', start, end, full, rect }`（只在同一个 `.vl-answer` / `.vl-question` 根里且属于 `[data-qa-id]` 时有效）；`trimRange` 后为空 → 清工具条。
-- 找与该区间重叠的第一个标记 `markIndex`；`toolbar = { info: { ...info, start, end, text: full.slice(a,b) }, markIndex, top: max(8, rect.top − 44), left: max(8, min(window.innerWidth − 220, rect.left + rect.width/2 − 80)) }`。
+- 找与该区间重叠的第一个标记 `markIndex`，并计算 `canMerge`（有重叠且不是与选区完全相同的标记）；`toolbar = { info: { ...info, start, end, text: full.slice(a,b) }, markIndex, canMerge, top: max(8, rect.top − 44), left: max(8, min(window.innerWidth − 220, rect.left + rect.width/2 − 80)) }`。工具条：有重叠显示「取消标记」；无重叠或 `canMerge` 时同时显示「标记」（完全相同的选区只显示「取消标记」）。
 - `onMainMouseUp`：`setTimeout(0)` 后：有选区 → `checkSelection()`；否则若点中 `.vl-hl` → 用该标记构造工具条（`markIndex = Number(dataset.mark)`）；否则清空。
 - `onMainClick`：点在 `.vl-cm`（anchor 高亮）且选区折叠 → `setActiveNote(thread)`；否则选区折叠时清工具条。
 - `toolbarAction('note')`：只在 `info.in === 'a'` 时有效 → 新 `thread = newId()` → `setDraft({ thread, anchor: { qa, start, end, text } })` → `setActiveNote(thread)`（不跳页，右栏出草稿卡片）。
-- `toolbarAction('mark')`：把与新区间重叠的旧标记合并（`a = min`、`b = max`），按 `start` 排序 → `updateQA({ patch: { marks | qmarks: next } })` → `refreshTopic` → toast。
+- `toolbarAction('mark')`：用 `mergeMarks(marks, full, a, b)`（[src/shared/marks.js](../src/shared/marks.js)）把与新区间重叠的旧标记合并（旧标记先经 `locateMark` 解析为当前文本偏移，重复短语取离原偏移最近的一处），按 `start` 排序 → `updateQA({ patch: { marks | qmarks: next } })` → `refreshTopic` → toast。
 - `toolbarAction('unmark')`：删掉 `markIndex` 那条 → 同样 `updateQA` → toast。
 
 **渲染骨架**
@@ -278,14 +280,14 @@ opts = { thread?, anchor?, retell?, card?, fromCard? }
 
 ### 5.3 QAArticle 与 SelfTestPanel
 
-**`QAArticle({ qa, topic, t, deps, activeNote, isRetellPage, focus, focusMark, draftAnchor, onRefresh, onToast, onOpenFile })`**
+**`QAArticle({ qa, topic, t, deps, activeNote, isRetellPage, focus, focusMark, focusToken, draftAnchor, onRefresh, onToast, onOpenFile })`**
 
 - `deps` 由 TopicView 传入 `{ ...deps, openRetell }`。
 - `notes = notesOn(topic, qa.id)`；若 `draftAnchor.anchor.qa === qa.id` 且该 thread 还不在列表里，追加草稿项。
 - `hasReview = Object.values(topic.reviewItems || {}).some(item => item && item.kind === 'answer' && item.qaId === qa.id && item.active !== false)`（只认未暂停的复习项）。
 - 两个 effect：
   - 画装饰：问题根 `qRef` 里按 `qa.qmarks` 包 `<mark class="vl-hl" data-mark=i data-in="q">`；回答根 `aRef` 上 `applyDecorations(aRef, qa, notes, activeNote, true)`（`marks` + 所有 note 的 anchor 包 `span.vl-cm[data-thread]`，当前 activeNote 加 `on`）。
-  - `focus` 为真时 80 ms 后滚到 `focusMark` 对应的 `.vl-hl`（`data-mark` + `data-in`），否则 `scrollIntoView` 到整条问答。
+  - `focus` 为真时 80 ms 后滚到 `focusMark` 对应的 `.vl-hl`（`data-mark` + `data-in`），否则 `scrollIntoView` 到整条问答；effect 还依赖 `focusToken`（每次 `navigateTo` 递增），所以重复点同一问答也会再次滚动。
 - `toggleKeep(blockIndex)`：把 `qa.blocks` map 一遍：有 `kept` 就解构去掉，没有就 `{ ...block, kept: new Date().toISOString() }` → `updateQA({ patch: { blocks } })` → toast `toast.keepOn/keepOff` → `onRefresh()`。Host 只接受对已有 `draw` 块切换 `kept`，patch 里其它字段 / 内容被忽略。
 - `addReview()`：`deps.call('addToReview', { topicId: topic.id, qaId: qa.id })` → toast `toast.reviewAdded` → `onRefresh()` + `deps.refreshHome()`；若该项之前被暂停，Host 会重新激活（`reactivated: true`），按钮恢复禁用状态。
 - 结构：`article.vl-qa[data-qa-id]` → `.vl-question`（纯文本 `qa.q`）→ `.vl-answer`（`Blocks`：`blocks=qa.blocks`、`onOpenFile`、`keepable=!!isRetellPage`、`onKeep=toggleKeep`、`stepKey=qa.id`；`qa.interrupted` 时一行提示）→ `.vl-answer-actions`：`复述`（`!isRetellPage`）、`自测`（切换 `quizOpen`）、`加入复习`（`!isRetellPage`，已加入则 disabled + `topic.inReview`）→ `SelfTestPanel`（`open=quizOpen`）。
@@ -294,7 +296,7 @@ opts = { thread?, anchor?, retell?, card?, fromCard? }
 **`SelfTestPanel({ open, qa, topic, t, deps, onRefresh, onToast, onClose })`**
 
 - state：`quiz`、`answers`、`results`、`loading`、`error`、`statusKey`、`grading`；ref `startedRef`。
-- `open` 变为 true 且还没开始 → 自动 `generate()`：`deps.call('generateSelfTest', { topicId, qaId })` → `waitForJob(..., job => setStatusKey(job.statusKey))` → `setQuiz(out.quiz)`。
+- `open` 变为 true 且还没开始 → 自动 `generate()`：`deps.call('generateSelfTest', { topicId, qaId })` → `waitForJob(..., job => setStatusKey(job.statusKey))` → `setQuiz(out.quiz)`；失败显示本地化 `topic.quizFailed`，并在无 quiz 的错误态旁提供「重试」按钮（直接再调 `generate()`）。
 - `submit()`：任一题 `answers[q.id]` 为空 → toast `topic.quizNeedAnswer` 并返回；`deps.call('submitSelfTest', { topicId, quizId, answers })` → `waitForJob` → `setResults(out.results)`、`setQuiz(out.quiz)`；**全对**时 toast `topic.quizNoWrong`（不再误报错题加入复习），否则 toast `topic.quizSubmitted`；`await onRefresh()`。
 - 渲染：标题 + 收起；`topic.selfTestIntro`；生成中状态（`topic.jobThinking/Writing/Researching`）；错误；每题：prompt、选择题 radio（`name = quiz.id + '-' + q.id`，批改后 disabled）或简答 textarea；有结果时 `.vl-quiz-feedback.ok/.bad` + `feedback`（简答错题再显示 `topic.modelAnswer: q.answer`；选择题错题额外显示 `topic.correctAnswer: <正确选项文本>`）；无结果时提交按钮（`grading` → `topic.grading`）；有结果时「再考一次」→ `generate()`。
 - `!open` 时返回 `null`。`generate()` 会清空 quiz / results / answers 重新来。
@@ -304,8 +306,8 @@ opts = { thread?, anchor?, retell?, card?, fromCard? }
 **`NoteCard({ note, qas, pending, active, isDraft, t, onOpen, onActivate, onDelete, onAsk, onCancel, onOpenFile })`**
 
 - `note = { thread, anchor }`；`qas` 是该 thread 已保存的问答；`pending` 是同一 thread 正在进行的提问（可为 null）。
-- 本地 state：`arm`（删除确认，4 秒复位）、`follow`（输入框）。
-- 发送：`onAsk(follow.trim())`（空或 pending 时禁用）；`Enter`（非 Shift、非输入法组合）发送。
+- 本地 state：`arm`（删除确认，4 秒复位）、`follow`（输入框）、`sending`（等待 `onAsk` 结果）。
+- 发送：`onAsk(follow.trim())`（空、pending 或 sending 时禁用）；`Enter`（非 Shift、非输入法组合）发送。`onAsk` 返回 `false`（失败/取消）时**保留 `follow`** 文本，只有成功才清空；`sending` 期间输入框与发送按钮禁用。
 - 点击卡片正文（`e.target.closest('textarea,button,select,a,input')` 之外）→ `onActivate?.()`；`qas.length` 时 `onOpen()`（展开整页）。
 - 渲染：`.vl-note-card[data-note-thread]`（`active` 时加 `on`）→ `.vl-note-quote`（`note.anchor.text`）→ `.vl-note-body`（`qas.map`：`.vl-cq` 问题 + `Blocks`（`stepKey=qa.id`）；`pending` 时：问题 + `partialBlocks(pending.text)` + 状态行）→ textarea（`placeholder=topic.placeholderNote`）→ `.vl-note-foot`：`发送`（非 pending 时）、`取消`（isDraft 且非 pending）、`删除`（非草稿；两击确认）。
 - 卡片在窄屏（容器 ≤1050px）改为静态排布（CSS），不依赖绝对定位。
@@ -316,7 +318,7 @@ opts = { thread?, anchor?, retell?, card?, fromCard? }
 - 布局常量：块宽 240、列距 48、表头 40、问题行 46、标记宽 170 / 高 30、行距 14、圆角 8。
 - `block(thread, depth, top)` 递归：为每个问答建一行，行内子节点 = `q.qmarks` + `q.marks` + `notesOn(q.id)` 按 `start` 排序；标记节点放在下一列（`colX(depth + 1)`）并画虚线；备注页递归到 `depth + 1`。返回这一块的总高度。
 - `onNavigate` 的参数：块头 → `onNavigate(thread, '')`；问题行 → `onNavigate(thread, q.id)`；标记节点 → `onNavigate(thread, qaId, { mark: index, in: 'q' | 'a' })`。
-- 交互：`.vl-map-scroll` 上仅右键（`e.button === 2`）开始拖动平移（`setPointerCapture`，`scrollLeft/Top`）；`onContextMenu` 阻止默认菜单；当前页块 `vl-mcur`；根块 `vl-mroot`；有颜色的页给块加淡底（`colorOfThread` 找该页第一个带 `color` 的问答）。
+- 交互：`.vl-map-scroll` 上仅右键（`e.button === 2`）开始拖动平移（`setPointerCapture`，`scrollLeft/Top`）；`onPointerUp` / `onPointerCancel` / `onLostPointerCapture` 都会复位拖动状态；`onContextMenu` 阻止默认菜单；`Escape` 关闭；当前页块 `vl-mcur`；根块 `vl-mroot`；有颜色的页给块加淡底（`colorOfThread` 找该页第一个带 `color` 的问答）。
 - 没有问答时显示 `topic.mapEmpty`。
 - 渲染 `.vl-mapview`（fixed 全屏）→ `.vl-map-head`（标题 + 关闭）→ `.vl-map-scroll` → `.vl-mm`（宽高按布局）→ `<svg>`（`pathDs` 折线，标记线 `vl-pm` 虚线）→ 各块（`.vl-mblock` 内 `.vl-mb-h` 块头 + `.vl-mb-q` 问题行）→ 标记节点 `.vl-mn.vl-mmark`。
 
@@ -327,7 +329,7 @@ opts = { thread?, anchor?, retell?, card?, fromCard? }
 - `useEffect` 调 `deps.modelsApi().catalog()` → `unwrap` → `catalog`（失败 `{ groups: [] }`）。
 - `saveModel()`：`next = provider && modelId ? { provider, model: modelId, ...(effort ? { reasoningEffort: effort } : {}) } : null`；`deps.call('setTopicModel', { topicId: topic.id, model: next })` → toast `toast.modelSaved` → `onRefresh()`。
 - `savePermission()`：`deps.call('setTopicPermission', { topicId: topic.id, mode, folders })` → toast `toast.permissionSaved` → `onRefresh()`。
-- 渲染：标题；模型行（provider / model / effort 三个 select + 保存）；权限行（mode select + 保存）+ 提示 `topic.permissionHint`；`mode === 'folders'` 时文件夹 chips + 输入 + `…`（`deps.pickDirectory` 存在才显示）；`topic.sources` 列表（`url` 用 `safeUrl` 过滤后渲染 `<a target=_blank rel=noopener noreferrer>`，`path` 用 span，`note` 跟在后面）。
+- 渲染：标题；模型行（provider / model / effort 三个 select + 保存；目录里找不到当前已配置值时补 `topic.modelUnavailableOption` option）；权限行（mode select + 保存）+ 提示 `topic.permissionHint`；`mode === 'folders'` 时文件夹 chips + 输入 + `…`（`deps.pickDirectory` 存在才显示）；`topic.sources` 列表（`url` 用 `safeUrl` 过滤后渲染 `<a target=_blank rel=noopener noreferrer>`，`path` 用 span，`note` 跟在后面）。
 - `provider` 为空表示 `topic.modelDefault`（跟随 DSH 默认），此时没有 model / effort 下拉。
 
 **`FilesPanel({ open, topic, t, deps, onOpenFile })`**
@@ -397,7 +399,7 @@ opts = { thread?, anchor?, retell?, card?, fromCard? }
 `ReviewView({ deps, t, store })`
 
 - state：`data`、`pausedData`、`showPaused`、`index`、`revealed`、`loading`、`error`、`ratingBusy`、`done`、`fileModal`。
-- `load()`：并行 `deps.call('listDue', { limit: 5 })` 与 `deps.call('listDue', { limit: 50, paused: true })` → `setData(res)` / `setPausedData(paused)`；重置 `done=false`、`index=0`、`revealed=false`。挂载时调一次。
+- `load()`：并行 `deps.call('listDue', { limit: 5 })` 与 `deps.call('listDue', { limit: 50, paused: true })` → `setData(res)` / `setPausedData(paused)`；重置 `done=false`、`index=0`、`revealed=false`。用 `loadSeq` ref 防乱序（过期响应丢弃），`finally` 只由最新请求清 `loading`；挂载时调一次，顶栏「重试」在 `loading || ratingBusy` 时禁用。
 - `items = arr(data?.items)`；`item = items[index] || null`；`answerQA = item?.kind === 'answer' ? data?.qas?.[item.qaId] : null`；`pausedItems = arr(pausedData?.items)`、`pausedCount = pausedData?.pausedCount ?? pausedItems.length`。
 - `rate(rating)`：`deps.call('rateReview', { itemId: item.id, rating, expectedDueAt: item.dueAt })`（幂等防重）→ `deps.refreshHome()` → 还有下一条则 `index + 1`、`revealed=false`；最后一条 → `setDone(true)` → `await load()` → `setDone(true)`。
 - `pauseCurrent()` / `resumeItem(itemId)`：`deps.call('setReviewActive', { itemId, active: false | true })` → `deps.refreshHome()` → `await load()`；失败设 `error`。
@@ -419,9 +421,9 @@ opts = { thread?, anchor?, retell?, card?, fromCard? }
 | 函数 | 说明 |
 | --- | --- |
 | `cls(...parts)` | 过滤假值后 `join(' ')` |
-| `sleep(ms)` | Promise 延时（`waitForJob` 用） |
+| `sleep(ms)` / `unwrap(response)` | 从 [src/shared/job-wait.js](../src/shared/job-wait.js) 导入；延时 / 拆远程 envelope |
 | `newId()` | `Date.now().toString(36) + Math.random().toString(36).slice(2, 6)`（客户端 thread id） |
-| `plain(text)` / `short(text, n)` | 压缩空白 / 截断加 `…` |
+| `plain(text)` / `short(text, n)` | `plain` 来自 [src/shared/marks.js](../src/shared/marks.js) 的 `plainText`（压缩空白）；`short` 截断加 `…` |
 | `arr(value)` | 不是数组就 `[]` |
 | `safeUrl(url)` | 只放行 `http(s)://` 的 URL（来源链接用） |
 | `ago(iso, t)` | 相对时间：今天 / Nm / Nh / 1d / M/D |
@@ -431,8 +433,8 @@ opts = { thread?, anchor?, retell?, card?, fromCard? }
 | `parseSvgDocument` / `repairSvgSource` / `sanitizeSvg` | SVG 清理（见 § 8） |
 | `renderInline` / `renderMarkdown` | 极简 Markdown 渲染（见 § 8） |
 | `installStyles()` | 创建 `<style id="vl-styles">`，返回移除函数 |
-| `textOffset` / `locate` / `wrapRange` / `clearDecorations` / `applyDecorations` | 选区偏移、锚点定位、把范围包成 `<mark>` / `<span>` / `<tspan>`、清装饰 |
-| `selectionInfo` / `trimRange` | 读当前选区并归一化为 `{qaId, in, start, end, full, rect}` / 去两端空白 |
+| `textOffset` / `locate` / `wrapRange` / `clearDecorations` / `applyDecorations` | 选区偏移、锚点定位（`locate` = `locateMark`，重复短语取离原偏移最近的一处）、把范围包成 `<mark>` / `<span>` / `<tspan>`、清装饰 |
+| `selectionInfo` / `trimRange` | 读当前选区并归一化为 `{qaId, in, start, end, full, rect}` / 去两端空白（`trimRange` 与 `mergeMarks` 来自 `marks.js`） |
 | `useUiStore(store)` / `createUiStore()` | 见 § 3.2 |
 
 ## 6. 远程 API 契约
@@ -619,10 +621,10 @@ opts = { thread?, anchor?, retell?, card?, fromCard? }
 模型生成的 SVG 是不可信内容，进 DOM 前必须过 `sanitizeSvg`：
 
 1. 不是以 `<svg` 开头、或没有 `DOMParser` → 返回 `''`。
-2. 解析前 `svgWithNamespace`（[src/shared/svg-source.js](../src/shared/svg-source.js)）在根 `<svg>` 缺 `xmlns` 时补上 `xmlns="http://www.w3.org/2000/svg"`（模型按 answer-spec 示例不带 xmlns；否则解析后元素 `namespaceURI` 为 `null`，会被第 4 步的命名空间检查删光）。`DOMParser().parseFromString(source, 'image/svg+xml')`；有 `parsererror` 时用 `repairSvgSource` 修一遍再解析：**只把 `amp|lt|gt|quot|apos|#\d+|#x…;` 视为已知实体**，裸 `&` 与 `&nbsp;` 等未知命名实体都转义成字面文本（`&amp;…`），把 `style="…="value""` 这类坏引号折叠回 `:value`（最多 5 轮），并把同一开始标签里重复写的属性名去重（保留第一个值，如 `data-step="2-2" data-step="2"` → `data-step="2-2"`）。仍失败 → `''`。
-3. **根 `<svg>` 本身也参与** id 前缀与属性清理（`[svg, ...svg.querySelectorAll('*')]`，以前 `querySelectorAll('*')` 漏掉根）：给所有 `[id]` 加前缀 `vl<序号>-`（`svgSeq` 自增），记录 `idMap`；之后把 `url(#id)` 与整值 `#id` 重写为新 id。
+2. 解析前 `svgWithNamespace`（[src/shared/svg-source.js](../src/shared/svg-source.js)）在根 `<svg>` 缺小写 `xmlns` 时补上 `xmlns="http://www.w3.org/2000/svg"`（`XMLNS` 大写不算声明；模型按 answer-spec 示例不带 xmlns；否则解析后元素 `namespaceURI` 为 `null`，会被第 4 步的命名空间检查删光）。`DOMParser().parseFromString(source, 'image/svg+xml')`；有 `parsererror` 时用 `repairSvgSource` 修一遍再解析：**只把 `amp|lt|gt|quot|apos|#\d+|#x…;` 视为已知实体**，裸 `&` 与 `&nbsp;` 等未知命名实体都转义成字面文本（`&amp;…`），把 `style="…="value""` 这类坏引号折叠回 `:value`（最多 5 轮），给未加引号的属性值补双引号（`fill=red` → `fill="red"`），并按**区分大小写**的属性名去重（保留第一个值，如 `data-step="2-2" data-step="2"` → `data-step="2-2"`；`viewbox` 与 `viewBox` 是两个属性，不互相覆盖）。仍失败 → `''`。
+3. **根 `<svg>` 本身也参与** id 前缀与属性清理（`[svg, ...svg.querySelectorAll('*')]`，以前 `querySelectorAll('*')` 漏掉根）：给所有 `[id]` 加前缀 `vl<序号>-`（`svgSeq` 自增），记录 `idMap`；之后把 `url(#id)`（大小写不敏感）与整值 `#id`（trim 后）重写为新 id。
 4. 禁用标签统一小写比较并扩充：`script`、`style`、`foreignobject`、`image`、`a`、`iframe`、`object`、`embed`、`audio`、`video`、`link`、`meta`、`base`、`form`、`input`、`button`、`textarea`、`select`、`option`、`template`、`portal`、`frame`、`frameset`、`applet`；非 SVG / XLink 命名空间的元素也删掉（第 2 步已给缺 xmlns 的模型 SVG 补上 SVG 命名空间，所以这条不会误删；显式声明为其他命名空间的元素仍删掉）。
-5. 删 `on*` 属性与禁用属性 `src` / `srcset` / `srcdoc` / `formaction` / `action` / `background` / `poster` / `dynsrc` / `lowsrc` / `ping`；`href` / `xlink:href` 只允许以 `#` 开头；值里含 `javascript:`、`data:`、非 `#` 的 `url(...)` 或 `expression(` 的属性删除。
+5. `style` 属性先经 `sanitizeSvgStyle`（[src/shared/svg-source.js](../src/shared/svg-source.js)）：只保留绘图相关声明，删除 `position` / `inset` / `top/left/right/bottom` / `z-index` / `width/height/min/max` / `overflow` / `background*` / `content` 等属性，以及 `@import`、`expression(`、`image-set(`、`cross-fade(`、`javascript:`、`vbscript:`、`behavior:`、`-moz-binding`、`element(` 等危险值。再删 `on*` 属性与禁用属性 `src` / `srcset` / `srcdoc` / `formaction` / `action` / `background` / `poster` / `dynsrc` / `lowsrc` / `ping` / `xml:base`；`href` / `xlink:href` 只允许以 `#` 开头；值里以协议位置出现的 `javascript:` / `data:` / `vbscript:`（不误伤 `metadata:` 这类子串）、非 `#` 的 `url(...)` 或 `expression(` 的属性删除。
 6. 去掉根 `<svg>` 的 `width` / `height`；补 `preserveAspectRatio="xMidYMid meet"` 和 `role="img"`；`XMLSerializer().serializeToString(svg)`。
 7. 用 `dangerouslySetInnerHTML` 插入 `.vl-svg-wrap`（CSS 限制 `max-height: 620px`、`width: 100%`、`height: auto`）。
 
@@ -638,7 +640,7 @@ opts = { thread?, anchor?, retell?, card?, fromCard? }
 ### 8.4 i18n
 
 - 命名空间 `vibeLearning`；`t = ctx.locale.bind(NS)`。
-- 新文案必须**同时**加到 `dictionary.js` 的 `zh` 和 `en`（当前各 267 个 key，必须保持集合一致）。
+- 新文案必须**同时**加到 `dictionary.js` 的 `zh` 和 `en`（当前各 268 个 key，必须保持集合一致）。
 - 带参数的 key 用 `{n}`、`{q}`、`{name}`、`{title}` 这类占位符，调用处传第二个参数（`t('home.questionCount', { n })`）。
 - 组件内通过 `t` prop 取；组件外的辅助函数通过模块级 `tr`。
 
@@ -663,4 +665,4 @@ opts = { thread?, anchor?, retell?, card?, fromCard? }
 - Host 的 `buildReviewAnswerPrompt`（prompt.js）与 `displayPath`（permissions.js）没有调用方。
 - `SidebarDot` 的 `wide` prop 未使用；`StepsBlock` / `ViewBlock` 的 `onOpenFile` 参数目前没有实际使用（`saved` 块在 `Blocks` 里直接处理）。
 - `topic.schema` 只写不读；`qa.interrupted` 客户端会显示提示但 Host 目前不写这个字段。
-- `waitForJob` 的 15 分钟超时是固定的，没有可配置项。
+- `waitForJob` 默认 15 分钟硬超时；`timeoutMs` / `pollIntervalMs` / `maxPollFailures` 是仅供测试覆盖的 options 参数，UI 不暴露配置。

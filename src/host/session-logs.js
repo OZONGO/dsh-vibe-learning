@@ -35,13 +35,48 @@ function readFirstLine(file) {
   }
 }
 
-function readSessionHeader(file, lstat) {
+async function readZstdFirstLine(file) {
+  return await new Promise((resolve, reject) => {
+    const input = fs.createReadStream(file)
+    const unzip = zlib.createZstdDecompress()
+    const chunks = []
+    let total = 0
+    let settled = false
+    const finish = (error, value) => {
+      if (settled) return
+      settled = true
+      input.destroy()
+      unzip.destroy()
+      if (error) reject(error)
+      else resolve(value)
+    }
+    unzip.on('data', (chunk) => {
+      const nl = chunk.indexOf(0x0a)
+      const part = nl >= 0 ? chunk.subarray(0, nl) : chunk
+      if (total + part.length > 64 * 1024) {
+        finish(new Error('session header is too large'))
+        return
+      }
+      chunks.push(part)
+      total += part.length
+      if (nl >= 0) finish(null, Buffer.concat(chunks).toString('utf8'))
+    })
+    unzip.on('error', (error) => finish(error))
+    input.on('error', (error) => finish(error))
+    unzip.on('end', () => finish(null, Buffer.concat(chunks).toString('utf8')))
+    input.pipe(unzip)
+  })
+}
+
+async function readSessionHeader(file, lstat) {
   try {
     if (lstat.isSymbolicLink() || !lstat.isFile() || lstat.size > MAX_HEADER_FILE || lstat.size === 0) return null
     let text
     if (file.endsWith('.zstd')) {
-      // DSH session JSONL is a multi-frame zstd stream whose first frame is the header line.
-      text = zlib.zstdDecompressSync(fs.readFileSync(file)).toString('utf8')
+      // Only decode until the first newline: legacy tutor logs can be large,
+      // and decompressing the whole multi-frame stream may exhaust memory or
+      // exceed V8's maximum string length.
+      text = await readZstdFirstLine(file)
     } else if (/\.jsonl$/i.test(file)) {
       text = readFirstLine(file)
     } else {
@@ -59,7 +94,7 @@ function readSessionHeader(file, lstat) {
  * Scan <DSH_HOME>/sessions for stored sessions belonging to this plugin's hidden
  * subagents. Read-only: never creates, modifies or deletes anything.
  */
-export function findLegacyLearningSessions({ sessionsRoot, topicsRoot }) {
+export async function findLegacyLearningSessions({ sessionsRoot, topicsRoot }) {
   const result = { sessionsRoot, topicsRoot, matched: [], scanned: 0, unreadable: 0 }
   let slugEntries = []
   try {
@@ -87,25 +122,35 @@ export function findLegacyLearningSessions({ sessionsRoot, topicsRoot }) {
         result.unreadable++
         continue
       }
-      // Only inspect directories whose entire contents are session log files; never
-      // touch directories carrying sidecar files or nested subdirectories.
-      const onlyLogFiles = files.length > 0 && files.every((f) => f.isFile() && !f.isSymbolicLink() && /^(session(\.v\d+)?\.jsonl|[^\s/\\]+\.jsonl)(\.zstd)?$/.test(f.name))
+      // Only inspect directories whose entire contents are DSH session log
+      // files; never touch directories carrying sidecar files or subdirectories.
+      const onlyLogFiles = files.length > 0 && files.every((f) => f.isFile() && !f.isSymbolicLink() && /^session(\.v\d+)?\.jsonl(\.zstd)?$/.test(f.name))
       if (!onlyLogFiles) {
         result.unreadable++
         continue
       }
-      const logFile = files.map((f) => path.join(sessionDir, f.name)).find((p) => /\.jsonl(\.zstd)?$/i.test(p) && !p.endsWith('.tmp'))
-      const targetFile = logFile || path.join(sessionDir, files[0].name)
-      const header = readSessionHeader(targetFile, fs.lstatSync(targetFile))
-      if (!header) {
+      const matchedFiles = []
+      let matchedHeader = null
+      let readable = false
+      for (const f of files) {
+        const file = path.join(sessionDir, f.name)
+        const header = await readSessionHeader(file, fs.lstatSync(file))
+        if (!header) continue
+        readable = true
+        if (isLearningHiddenSessionHeader(header, topicsRoot)) {
+          matchedFiles.push(file)
+          matchedHeader ||= header
+        }
+      }
+      if (!readable) {
         result.unreadable++
         continue
       }
-      if (isLearningHiddenSessionHeader(header, topicsRoot)) {
-        const bytes = files.reduce((sum, f) => {
-          try { return sum + fs.lstatSync(path.join(sessionDir, f.name)).size } catch { return sum }
+      if (matchedFiles.length) {
+        const bytes = matchedFiles.reduce((sum, file) => {
+          try { return sum + fs.lstatSync(file).size } catch { return sum }
         }, 0)
-        result.matched.push({ dir: sessionDir, slugDir, files: files.map((f) => path.join(sessionDir, f.name)), bytes, header: { id: header.id, cwd: header.cwd, createdAt: header.createdAt } })
+        result.matched.push({ dir: sessionDir, slugDir, files: matchedFiles, bytes, header: { id: matchedHeader.id, cwd: matchedHeader.cwd, createdAt: matchedHeader.createdAt } })
       }
     }
   }
@@ -116,8 +161,8 @@ export function findLegacyLearningSessions({ sessionsRoot, topicsRoot }) {
  * Preview (apply=false, default) or remove legacy persisted hidden-session logs
  * after the user explicitly opted in. Each path is re-verified right before unlink.
  */
-export function cleanLegacyLearningSessions({ sessionsRoot, topicsRoot, apply = false }) {
-  const found = findLegacyLearningSessions({ sessionsRoot, topicsRoot })
+export async function cleanLegacyLearningSessions({ sessionsRoot, topicsRoot, apply = false }) {
+  const found = await findLegacyLearningSessions({ sessionsRoot, topicsRoot })
   const summary = {
     apply: !!apply,
     sessionsRoot,
@@ -158,7 +203,9 @@ export function cleanLegacyLearningSessions({ sessionsRoot, topicsRoot, apply = 
         removedAny = true
         bytes += st.size
       }
-      fs.rmdirSync(item.dir)
+      // Never remove a directory that still contains files we did not verify
+      // as matching session logs.
+      if (fs.readdirSync(item.dir).length === 0) fs.rmdirSync(item.dir)
       try {
         if (fs.readdirSync(item.slugDir).length === 0) fs.rmdirSync(item.slugDir)
       } catch { /* empty parent cleanup is best effort */ }

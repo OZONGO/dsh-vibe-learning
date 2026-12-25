@@ -405,7 +405,7 @@ test('preparing is derived from live jobs, never trusted from disk, and cancel d
   service.dispose()
 })
 
-test('legacy hidden-session scanner matches only subagent logs under a topic cwd; dry-run deletes nothing', () => {
+test('legacy hidden-session scanner matches only subagent logs under a topic cwd; dry-run deletes nothing', async () => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'vl-logs-'))
   const sessionsRoot = path.join(base, 'sessions')
   const topicsRoot = path.join(base, 'data', 'vibe-learning', 'topics')
@@ -430,19 +430,63 @@ test('legacy hidden-session scanner matches only subagent logs under a topic cwd
   assert.equal(isLearningHiddenSessionHeader({ origin: 'subagent', cwd: path.join(topicsRoot, '..', 'x') }, topicsRoot), false)
   assert.equal(isLearningHiddenSessionHeader({ origin: 'subagent', cwd: path.join(topicsRoot, 'bad id!') }, topicsRoot), false)
 
-  const found = findLegacyLearningSessions({ sessionsRoot, topicsRoot })
+  const found = await findLegacyLearningSessions({ sessionsRoot, topicsRoot })
   assert.equal(found.matched.length, 1)
   assert.equal(found.matched[0].header.id, 'sess-hidden')
 
-  const dry = cleanLegacyLearningSessions({ sessionsRoot, topicsRoot, apply: false })
+  const dry = await cleanLegacyLearningSessions({ sessionsRoot, topicsRoot, apply: false })
   assert.equal(dry.deletedSessions, 0)
   assert.ok(fs.existsSync(hidden))
 
-  const applied = cleanLegacyLearningSessions({ sessionsRoot, topicsRoot, apply: true })
+  const applied = await cleanLegacyLearningSessions({ sessionsRoot, topicsRoot, apply: true })
   assert.equal(applied.deletedSessions, 1)
   assert.equal(fs.existsSync(hidden), false)
   for (const keep of [withParent, outside, side, main]) assert.ok(fs.existsSync(keep), 'non-matching session must remain: ' + keep)
   assert.ok(fs.existsSync(path.join(sessionsRoot, 'slug-a')), 'slug dir holding other sessions remains')
+  fs.rmSync(base, { recursive: true, force: true })
+})
+
+test('legacy session cleanup only deletes verified session log files and leaves sidecars alone', async () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'vl-logs-safe-'))
+  const sessionsRoot = path.join(base, 'sessions')
+  const topicsRoot = path.join(base, 'data', 'vibe-learning', 'topics')
+  const topicDir = path.join(topicsRoot, 't123abc')
+  fs.mkdirSync(topicDir, { recursive: true })
+  const header = (id) => JSON.stringify({ type: 'session', version: 4, id, createdAt: 1700000000000, isSeeded: false, origin: 'subagent', cwd: topicDir }) + '\n'
+  const writeZ = (slug, id, name, text) => {
+    const dir = path.join(sessionsRoot, slug, id)
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, name), zlib.zstdCompressSync(Buffer.from(text, 'utf8')))
+    return dir
+  }
+  const sidecarAfter = writeZ('slug-a', 's-after', 'session.v4.jsonl.zstd', header('s-after') + '{"x":1}\n')
+  fs.writeFileSync(path.join(sidecarAfter, 'z-export.jsonl'), 'USER_EXPORT_DATA\n')
+  const sidecarBefore = writeZ('slug-b', 's-before', 'session.v4.jsonl.zstd', header('s-before') + '{"x":1}\n')
+  fs.writeFileSync(path.join(sidecarBefore, 'a.jsonl'), '{"note":"user data"}\n')
+  const mixed = path.join(sessionsRoot, 'slug-c', 's-mixed')
+  fs.mkdirSync(mixed, { recursive: true })
+  fs.writeFileSync(path.join(mixed, 'session.v3.jsonl'), JSON.stringify({ type: 'session', id: 'other', origin: 'side', cwd: topicDir }) + '\n')
+  fs.writeFileSync(path.join(mixed, 'session.v4.jsonl.zstd'), zlib.zstdCompressSync(Buffer.from(header('s-mixed') + '{"x":1}\n', 'utf8')))
+  const big = path.join(sessionsRoot, 'slug-d', 's-big')
+  fs.mkdirSync(big, { recursive: true })
+  fs.writeFileSync(path.join(big, 'session.v4.jsonl.zstd'), zlib.zstdCompressSync(Buffer.from(header('s-big') + '{"chunk":"' + 'x'.repeat(1024 * 1024) + '"}\n', 'utf8')))
+
+  const found = await findLegacyLearningSessions({ sessionsRoot, topicsRoot })
+  assert.deepEqual(found.matched.map((m) => m.header.id).sort(), ['s-big', 's-mixed'])
+  assert.ok(found.matched.find((m) => m.header.id === 's-mixed').files.every((f) => f.endsWith('session.v4.jsonl.zstd')))
+
+  const dry = await cleanLegacyLearningSessions({ sessionsRoot, topicsRoot, apply: false })
+  assert.equal(dry.deletedSessions, 0)
+  const applied = await cleanLegacyLearningSessions({ sessionsRoot, topicsRoot, apply: true })
+  assert.equal(applied.deletedSessions, 2)
+  assert.ok(fs.existsSync(path.join(sidecarAfter, 'session.v4.jsonl.zstd')))
+  assert.ok(fs.existsSync(path.join(sidecarAfter, 'z-export.jsonl')))
+  assert.ok(fs.existsSync(path.join(sidecarBefore, 'session.v4.jsonl.zstd')))
+  assert.ok(fs.existsSync(path.join(sidecarBefore, 'a.jsonl')))
+  assert.equal(fs.existsSync(path.join(mixed, 'session.v4.jsonl.zstd')), false)
+  assert.ok(fs.existsSync(path.join(mixed, 'session.v3.jsonl')), 'unmatched session log must stay')
+  assert.ok(fs.existsSync(mixed), 'directory with remaining files must stay')
+  assert.equal(fs.existsSync(big), false)
   fs.rmSync(base, { recursive: true, force: true })
 })
 
@@ -484,6 +528,163 @@ test('readAllowed refuses a symlink inside an allowed folder that points outside
   assert.throws(() => readAllowed(topic, dir, innerLink), /outside the topic permission scope/)
   fs.rmSync(folder, { recursive: true, force: true })
   fs.rmSync(outsideFile, { force: true })
+})
+
+test('hidden agent followup sends a valid UserMessage with id and role', async () => {
+  let captured = null
+  let disposed = false
+  const ctx = stubCtxForMemoryAgent()
+  const events = [
+    { type: 'turn/end', data: { reason: { kind: 'completed' } } },
+    { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '{"t":"text","md":"ok"}' }] } } },
+  ]
+  ctx.agents = {
+    async createFromData(data) {
+      return {
+        agent: {
+          id: data.header.id,
+          followup(message) { captured = message },
+          async whenIdle() {},
+          cancel() {},
+          session: { snapshotEvents: () => events },
+        },
+        async dispose() { disposed = true },
+      }
+    },
+  }
+  const store = new VibeStore()
+  const topic = store.createTopic('followup message')
+  const service = new VibeLearningService(ctx)
+  const { jobId } = service.ask({ topicId: topic.id, question: 'why?' })
+  await waitForJob(service, jobId)
+  assert.ok(captured, 'followup should have been called')
+  assert.equal(typeof captured.id, 'string')
+  assert.ok(captured.id.length > 0)
+  assert.equal(captured.role, 'user')
+  assert.deepEqual(captured.content, [{ type: 'text', text: captured.content[0].text }])
+  assert.ok(captured.content[0].text.includes('why?'))
+  assert.deepEqual(captured.source, { kind: 'user' })
+  assert.equal(service.getTopic({ topicId: topic.id }).topic.qas.length, 1)
+  assert.equal(disposed, true)
+  service.dispose()
+})
+
+test('deleting a note cancels its in-flight ask and a late answer cannot resurrect it', async () => {
+  const service = new VibeLearningService(mockCtx())
+  const store = new VibeStore()
+  const topic = store.createTopic('root question')
+  const rootQa = { id: 'qroot', at: new Date().toISOString(), q: 'root question', blocks: [{ t: 'text', md: 'root answer passage' }] }
+  const noteQa = {
+    id: 'qnote1', at: new Date(Date.now() + 1).toISOString(), q: 'note first q', thread: 'th1',
+    anchor: { qa: 'qroot', start: 0, end: 12, text: 'root answer' }, blocks: [{ t: 'text', md: 'note answer' }],
+  }
+  topic.qas.push(rootQa, noteQa)
+  store.saveTopic(topic)
+  let releaseRun
+  service.runAgent = () => new Promise((resolve) => { releaseRun = resolve })
+  const { jobId } = service.ask({ topicId: topic.id, question: 'follow during generation', thread: 'th1', anchor: noteQa.anchor, card: true })
+  await tick(15)
+  service.deleteNote({ topicId: topic.id, ids: ['qnote1'] })
+  assert.equal(service.pollJob({ jobId }).status, 'error')
+  assert.equal(service.pollJob({ jobId }).error, 'cancelled')
+  releaseRun({ text: '{"t":"text","md":"late answer"}', sessionId: 'sess1', selection: { provider: 'p', model: 'm' } })
+  await tick(30)
+  assert.equal(store.loadTopic(topic.id).qas.filter((q) => q.thread === 'th1').length, 0)
+  assert.equal(service.pollJob({ jobId }).status, 'error')
+
+  // Even if a job was not cancelled (e.g. lost thread metadata), the synchronous
+  // commit guard must refuse to write a QA into a deleted thread.
+  let release2
+  service.runAgent = () => new Promise((resolve) => { release2 = resolve })
+  const second = service.ask({ topicId: topic.id, question: 'second late', thread: 'th1', anchor: noteQa.anchor, card: true })
+  await tick(15)
+  service.jobs.get(second.jobId).thread = ''
+  service.deleteNote({ topicId: topic.id, ids: ['qroot'] })
+  release2({ text: '{"t":"text","md":"late again"}', sessionId: 'sess2', selection: { provider: 'p', model: 'm' } })
+  await tick(30)
+  assert.equal(service.pollJob({ jobId: second.jobId }).status, 'error')
+  assert.equal(service.pollJob({ jobId: second.jobId }).error, 'cancelled')
+  assert.equal(store.loadTopic(topic.id).qas.filter((q) => q.thread === 'th1').length, 0)
+  service.dispose()
+})
+
+test('pendingOpen sequence keeps increasing after consumeOpen', () => {
+  const store = new VibeStore()
+  store.requestOpen(null)
+  assert.equal(store.pendingOpen.seq, 1)
+  assert.equal(store.consumeOpen(1).seq, 1)
+  store.requestOpen('t2', 'second')
+  assert.equal(store.pendingOpen.seq, 2)
+  store.consumeOpen(2)
+  store.requestOpen('t3', 'third')
+  assert.equal(store.pendingOpen.seq, 3)
+})
+
+test('watchJob sends reset when job.text is replaced by longer text', async () => {
+  const service = new VibeLearningService(mockCtx())
+  const store = new VibeStore()
+  const topic = store.createTopic('stream reset')
+  let release1
+  let release2
+  const jobId = service.startJob('ask', topic.id, async (job) => {
+    await new Promise((resolve) => { release1 = resolve })
+    job.text = 'ab'
+    job.statusKey = 'writing'
+    service.wakeJob(job)
+    await new Promise((resolve) => { release2 = resolve })
+    job.text = '0123456789'
+    service.wakeJob(job)
+    return { qaId: 'q1' }
+  })
+  for (let i = 0; i < 60 && !release1; i++) await tick(2)
+  const ac = new AbortController()
+  const stream = service.watchJob({ jobId }, ac.signal)
+  assert.equal((await stream.next()).value.type, 'open')
+  release1()
+  const d1 = await stream.next()
+  assert.equal(d1.value.type, 'delta')
+  assert.equal(d1.value.delta, 'ab')
+  assert.equal(d1.value.reset, false)
+  release2()
+  const d2 = await stream.next()
+  assert.equal(d2.value.type, 'delta')
+  assert.equal(d2.value.reset, true)
+  assert.equal(d2.value.delta, '0123456789')
+  ac.abort()
+  service.dispose()
+})
+
+test('readAllowed blocks DSH credentials reached through a junction alias of DSH_HOME', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'vl-perm-'))
+  const realHome = path.join(base, 'real-dsh-home')
+  const aliasHome = path.join(base, 'alias-dsh-home')
+  const allowed = path.join(base, 'allowed')
+  const topicDir = path.join(base, 'topic')
+  fs.mkdirSync(path.join(realHome, 'sub'), { recursive: true })
+  fs.mkdirSync(allowed, { recursive: true })
+  fs.mkdirSync(topicDir, { recursive: true })
+  const type = process.platform === 'win32' ? 'junction' : 'dir'
+  try {
+    fs.symlinkSync(realHome, aliasHome, type)
+    fs.symlinkSync(path.join(realHome, 'sub'), path.join(allowed, 'sub-junc'), type)
+  } catch {
+    fs.rmSync(base, { recursive: true, force: true })
+    return // symlink / junction not available on this host
+  }
+  try {
+    fs.writeFileSync(path.join(realHome, 'sub', '.credentials.yaml'), 'TOKEN=secret')
+    const old = process.env.DSH_HOME
+    process.env.DSH_HOME = aliasHome
+    try {
+      const topic = { permission: { mode: 'folders', folders: [allowed] } }
+      assert.throws(() => readAllowed(topic, topicDir, path.join(allowed, 'sub-junc', '.credentials.yaml')), /credentials or secrets/)
+      assert.throws(() => readAllowed(topic, topicDir, path.join(realHome, 'sub', '.credentials.yaml')), /credentials or secrets/)
+    } finally {
+      process.env.DSH_HOME = old
+    }
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true })
+  }
 })
 
 test('cleanup', () => {

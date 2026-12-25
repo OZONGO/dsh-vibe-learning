@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { svgWithNamespace, dedupeSvgAttrs, repairSvgSource } from '../src/shared/svg-source.js'
+import { svgWithNamespace, dedupeSvgAttrs, repairSvgSource, sanitizeSvgStyle } from '../src/shared/svg-source.js'
 
 const NS = 'http://www.w3.org/2000/svg'
 
@@ -50,4 +50,25 @@ test('dedupeSvgAttrs leaves comments, CDATA and quoted values untouched', () => 
   assert.ok(out.includes('<![CDATA[a < b]]>'))
   assert.equal(out.match(/data-x=/g)?.length, 1)
   assert.ok(out.includes('data-x="a b"'))
+})
+
+test('dedupeSvgAttrs and svgWithNamespace keep XML attribute names case-sensitive', () => {
+  const source = '<svg viewbox="0 0 10 10" viewBox="0 0 720 400"></svg>'
+  const deduped = dedupeSvgAttrs(source)
+  assert.ok(deduped.includes('viewbox="0 0 10 10"'))
+  assert.ok(deduped.includes('viewBox="0 0 720 400"'))
+  const upperNs = '<svg XMLNS="http://example.com/not-svg" viewBox="0 0 10 10"></svg>'
+  const fixed = svgWithNamespace(upperNs)
+  assert.ok(fixed.includes(`xmlns="${NS}"`))
+})
+
+test('repairSvgSource quotes unquoted attributes and sanitizeSvgStyle strips page-overlay / external CSS', () => {
+  const repaired = repairSvgSource('<svg viewBox="0 0 10 10"><path fill=red d="M0 0"/></svg>')
+  assert.ok(repaired.includes('fill="red"'))
+  assert.ok(repaired.includes('d="M0 0"'))
+  const selfClosing = repairSvgSource('<svg viewBox="0 0 10 10"><path fill=red/></svg>')
+  assert.ok(selfClosing.includes('<path fill="red"/>'), selfClosing)
+  assert.equal(sanitizeSvgStyle('fill:var(--accent);stroke:var(--ink)'), 'fill:var(--accent);stroke:var(--ink)')
+  const cleaned = sanitizeSvgStyle('position:fixed;inset:0;z-index:99999;background:#fff;fill:red;background-image:image-set("https://evil/x.png" 1x)')
+  assert.equal(cleaned, 'fill:red')
 })

@@ -10,7 +10,7 @@ process.env.DSH_HOME = tmp
 const { VibeStore } = await import('../src/host/store.js')
 const { VibeLearningService } = await import('../src/host/service.js')
 const { parseAnswer, scan, toBlocks } = await import('../src/shared/parse.js')
-const { readAllowed } = await import('../src/host/permissions.js')
+const { readAllowed, isWritableFile } = await import('../src/host/permissions.js')
 
 function waitForJob(service, jobId) {
   return new Promise((resolve, reject) => {
@@ -181,6 +181,47 @@ test('home default settings apply to newly created topics', () => {
   const two = service.getTopic({ topicId: second.topicId }).topic
   assert.equal(two.model, null)
   assert.equal(two.permission.mode, 'project')
+  service.dispose()
+})
+
+test('writeFile rejects Windows-invalid names and control characters with a clear error', () => {
+  const store = new VibeStore()
+  const topic = store.createTopic('invalid file names')
+  for (const name of ['HTTP:原理.md', 'a<b.md', 'foo.', 'foo ', 'CON', 'nul.txt', 'a\u0001b.md']) {
+    assert.throws(() => store.writeFile(topic.id, name, 'x'), /Invalid file name/, name)
+    assert.equal(isWritableFile(store.topicDir(topic.id), name), false, name)
+  }
+  store.writeFile(topic.id, 'notes/quick.md', '# Quick\n')
+  assert.equal(store.readFile(topic.id, 'notes/quick.md').text, '# Quick\n')
+})
+
+test('short-answer grading fails the job instead of falling back to exact string comparison', async () => {
+  const service = new VibeLearningService(mockCtx())
+  let mode = 'ask'
+  service.runAgent = async (job) => {
+    job.text = mode === 'ask'
+      ? '{"t":"text","md":"Because."}'
+      : mode === 'generate'
+        ? JSON.stringify({
+            questions: [
+              { id: 'q1', kind: 'choice', prompt: 'Pick A', choices: [{ id: 'a', text: 'A' }, { id: 'b', text: 'B' }], answer: 'a', explanation: 'A is right.' },
+              { id: 'q2', kind: 'short', prompt: 'Explain', answer: 'Because.', explanation: 'Because it follows.' },
+            ],
+          })
+        : 'not a grading JSON object'
+    return { text: job.text, sessionId: 's', selection: { provider: 'p', model: 'm' } }
+  }
+  const { topicId } = service.createTopic({ q: 'Why?' })
+  for (const job of service.jobs.values()) if (job.topicId === topicId) job.cancel = () => {}
+  const qa = await waitForJob(service, service.ask({ topicId, question: 'Why?' }).jobId)
+  mode = 'generate'
+  const generated = await waitForJob(service, service.generateSelfTest({ topicId, qaId: qa.qaId }).jobId)
+  mode = 'grade'
+  const { jobId } = service.submitSelfTest({ topicId, quizId: generated.quiz.id, answers: { q1: 'a', q2: 'Because.' } })
+  await assert.rejects(waitForJob(service, jobId), /valid self-test grades/)
+  const topic = service.getTopic({ topicId }).topic
+  assert.equal(topic.quizzes[generated.quiz.id].status, 'open')
+  assert.equal(Object.values(topic.reviewItems).length, 0)
   service.dispose()
 })
 

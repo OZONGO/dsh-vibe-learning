@@ -9,14 +9,11 @@ const isSvgString = (value) => typeof value === 'string' && /^\s*<svg[\s>]/i.tes
 const isObject = (value) => !!value && typeof value === 'object' && !Array.isArray(value)
 const isScalar = (value) => typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
 
-export function scan(text) {
-  const objs = []
+function tryParseObjectAt(src, start) {
   let depth = 0
-  let start = -1
   let inStr = false
   let escp = false
-  const src = String(text ?? '')
-  for (let i = 0; i < src.length; i++) {
+  for (let i = start; i < src.length; i++) {
     const ch = src[i]
     if (inStr) {
       if (escp) escp = false
@@ -24,27 +21,49 @@ export function scan(text) {
       else if (ch === '"') inStr = false
       continue
     }
-    if (ch === '"') {
-      if (depth > 0) inStr = true
-      continue
-    }
-    if (ch === '{') {
-      if (depth === 0) start = i
-      depth++
-    } else if (ch === '}' && depth > 0) {
+    if (ch === '"') { inStr = true; continue }
+    if (ch === '{' || ch === '[') { depth++; continue }
+    if (ch === '}' || ch === ']') {
       depth--
       if (depth === 0) {
+        if (ch !== '}') return { ok: false }
         try {
           const value = JSON.parse(src.slice(start, i + 1))
-          if (value && typeof value === 'object' && !Array.isArray(value)) objs.push(value)
-        } catch {
-          /* ignore malformed object */
-        }
-        start = -1
+          if (value && typeof value === 'object' && !Array.isArray(value)) return { ok: true, end: i + 1, value }
+        } catch { /* not a JSON object; try the next brace */ }
+        return { ok: false }
       }
+      if (depth < 0) return { ok: false }
     }
   }
-  return { objs, tail: depth > 0 ? start : -1 }
+  return { unclosed: true }
+}
+
+const PROTOCOL_OBJECT_START = /^\{\s*"t"\s*:/
+
+export function scan(text) {
+  const src = String(text ?? '')
+  const objs = []
+  let tail = -1
+  let i = 0
+  while (i < src.length) {
+    const start = src.indexOf('{', i)
+    if (start < 0) break
+    const found = tryParseObjectAt(src, start)
+    if (found.ok) {
+      objs.push(found.value)
+      i = found.end
+      tail = -1
+      continue
+    }
+    if (found.unclosed && PROTOCOL_OBJECT_START.test(src.slice(start))) {
+      tail = start
+      break
+    }
+    // A stray brace in prose must not swallow valid JSONL objects that follow.
+    i = start + 1
+  }
+  return { objs, tail }
 }
 
 // Best-effort completion of a JSON object that is still streaming.
@@ -179,7 +198,7 @@ function blockReason(o) {
 
 // Unclosed protocol JSON such as `{"t":"view","kind":"draw","svg":"<svg` must not
 // fall back to a raw text block and get saved as half a line of JSON source.
-const PROTOCOL_FRAGMENT_RE = /\{\s*"(?:t|kind|svg|steps)"\b|"(?:t|kind|svg|steps|md|tex|items|rows)"\s*:/
+const PROTOCOL_FRAGMENT_RE = /\{\s*"t"(?:\s*:|(?=\s*$))/
 
 function looksLikeProtocolFragment(src) {
   return src.includes('{') && PROTOCOL_FRAGMENT_RE.test(src)
@@ -345,8 +364,9 @@ function wellFormedSvg(source) {
     const closing = inner[0] === '/'
     const m = /^\/?\s*([A-Za-z_][\w:.-]*)/.exec(inner)
     if (!m) return false
-    const name = m[1].toLowerCase()
+    const name = m[1]
     if (closing) {
+      if (inner.slice(m[0].length).trim() !== '') return false
       if (stack.pop() !== name) return false
       if (!stack.length) rootClosed = true
     } else {
@@ -356,7 +376,10 @@ function wellFormedSvg(source) {
       } else if (rootClosed || !stack.length) {
         return false
       }
-      if (/\/\s*$/.test(inner)) {
+      const selfClosing = /\/\s*$/.test(inner)
+      const body = selfClosing ? inner.replace(/\/\s*$/, '') : inner
+      if (!validStartTagAttrs(body.slice(m[0].length))) return false
+      if (selfClosing) {
         if (!stack.length) rootClosed = true
       } else {
         stack.push(name)
@@ -364,7 +387,38 @@ function wellFormedSvg(source) {
     }
   }
   if (!rootSeen || stack.length) return false
-  return !BAD_ENTITY.test(source)
+  if (BAD_ENTITY.test(source)) return false
+  return hasValidXmlCharRefs(source)
+}
+
+function validStartTagAttrs(rest) {
+  let i = 0
+  while (i < rest.length) {
+    const ws = /^\s+/.exec(rest.slice(i))
+    if (!ws) return false
+    i += ws[0].length
+    if (i >= rest.length) break
+    const m = /^([A-Za-z_][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(rest.slice(i))
+    if (!m) return false
+    const value = m[2] ?? m[3]
+    if (value.includes('<')) return false
+    i += m[0].length
+  }
+  return true
+}
+
+function hasValidXmlCharRefs(source) {
+  const numeric = /&#(?:x([0-9a-fA-F]+)|(\d+));/g
+  let m
+  while ((m = numeric.exec(source))) {
+    const cp = m[1] ? parseInt(m[1], 16) : parseInt(m[2], 10)
+    const ok = cp === 0x9 || cp === 0xa || cp === 0xd
+      || (cp >= 0x20 && cp <= 0xd7ff)
+      || (cp >= 0xe000 && cp <= 0xfffd)
+      || (cp >= 0x10000 && cp <= 0x10ffff)
+    if (!ok) return false
+  }
+  return true
 }
 
 function sentenceCount(text) {
